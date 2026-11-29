@@ -7,7 +7,7 @@ namespace spt::lib::noise
 
 Real32 GenerateTileablePerlineNoise3D(math::Vector3f coords, Real32 frequency, Int32 octaveCount)
 {
-	return TileablePerlinNoise3D(coords.x(), coords.y(), coords.y(), frequency, octaveCount);
+	return TileablePerlinNoise3D(coords.x(), coords.y(), coords.z(), frequency, octaveCount);
 }
 
 Real32 GenerateTileableWorleyNoise3D(math::Vector3f coords, Real32 cellCount)

@@ -39,6 +39,7 @@ struct RTTIPrimitive
 struct RTTIMemberMetaData
 {
 	const char* name  = nullptr;
+	const char* value = nullptr;
 };
 
 
@@ -53,16 +54,27 @@ struct RTTIMember
 
 	lib::Span<const RTTIMemberMetaData> metaData;
 
-	Bool HasMetaData(lib::StringView metaDataName) const
+	const RTTIMemberMetaData* FindMetaData(lib::StringView metaDataName) const
 	{
 		for (const RTTIMemberMetaData& elem : metaData)
 		{
 			if (metaDataName == elem.name)
 			{
-				return true;
+				return &elem;
 			}
 		}
-		return false;
+		return nullptr;
+	}
+
+	Bool HasMetaData(lib::StringView metaDataName) const
+	{
+		return FindMetaData(metaDataName) != nullptr;
+	}
+
+	const char* GetMetaDataValue(lib::StringView metaDataName) const
+	{
+		const RTTIMemberMetaData* elem = FindMetaData(metaDataName);
+		return elem ? elem->value : nullptr;
 	}
 };
 
@@ -129,16 +141,10 @@ public:
 		return *this;
 	}
 
-	template<typename... TMetaDatas>
-	RTTIMemberBuilder& SetMetaData(const TMetaDatas&... metaDatas)
+	RTTIMemberBuilder& SetMetaData(std::initializer_list<RTTIMemberMetaData> metaDatas)
 	{
-		const RTTIMemberMetaData metaDatasArray[] = { metaDatas... };
-		const lib::Span<const RTTIMemberMetaData> metaDatasSpan(metaDatasArray);
-		const lib::Span<RTTIMemberMetaData> rttiMetaDatasData = m_arena.AllocateSpan<RTTIMemberMetaData>(metaDatasSpan.size());
-		for (SizeType i = 0u; i < metaDatasSpan.size(); ++i)
-		{
-			rttiMetaDatasData[i] = metaDatasSpan[i];
-		}
+		const lib::Span<RTTIMemberMetaData> rttiMetaDatasData = m_arena.AllocateSpan<RTTIMemberMetaData>(metaDatas.size());
+		std::copy(metaDatas.begin(), metaDatas.end(), rttiMetaDatasData.begin());
 		m_member.metaData = rttiMetaDatasData;
 		return *this;
 	}

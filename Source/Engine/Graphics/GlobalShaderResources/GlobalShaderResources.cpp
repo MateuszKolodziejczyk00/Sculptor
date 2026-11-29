@@ -43,6 +43,36 @@ static void LoadResource(TextureDescriptor<metadata, TType>& descriptor, const c
 	descriptor = textureView;
 }
 
+
+template<typename TType>
+concept CTextureDescriptor = requires { { TType::GetMetadata() } -> std::same_as<TextureDescriptorMetadata>; };
+
+
+template<typename TMemberMetaData>
+static void LoadTextures(GlobalShaderResources& resources, const rtti::RTTIStruct& rttiStruct)
+{
+	if constexpr (!rdr::shader_translator::priv::IsHeadMember<TMemberMetaData>())
+	{
+		using MemberType = typename TMemberMetaData::UnderlyingType;
+		if constexpr (CTextureDescriptor<MemberType>)
+		{
+			const char* name = TMemberMetaData::GetVariableName();
+			const auto memberIt = std::find_if(rttiStruct.members.begin(), rttiStruct.members.end(), [name](const rtti::RTTIMember& member) { return member.name == name; });
+			SPT_CHECK(memberIt != rttiStruct.members.end());
+
+			if (const char* path = memberIt->GetMetaDataValue("Path"))
+			{
+				LoadResource(*reinterpret_cast<MemberType*>(reinterpret_cast<Byte*>(&resources) + memberIt->offset), name, path);
+			}
+		}
+	}
+
+	if constexpr (!rdr::shader_translator::priv::IsTailMember<TMemberMetaData>())
+	{
+		LoadTextures<typename TMemberMetaData::PrevMemberMetaDataType>(resources, rttiStruct);
+	}
+}
+
 } // global_shader_resources
 
 
@@ -76,9 +106,9 @@ void GlobalShaderResourcesManager::InitializeResources()
 {
 	SPT_PROFILER_FUNCTION();
 
-#define SPT_LOAD_GLOBAL_SHADER_RESOURCE(type, name, path) global_shader_resources::LoadResource(m_resources.name, #name, path);
-	SPT_GLOBAL_SHADER_RESOURCES(SPT_LOAD_GLOBAL_SHADER_RESOURCE)
-#undef SPT_LOAD_GLOBAL_SHADER_RESOURCE
+	const rtti::RTTIStruct* rttiStruct = rtti::GetType(lib::TypeInfo<GlobalShaderResources>{})->AsStruct();
+	SPT_CHECK(!!rttiStruct);
+	global_shader_resources::LoadTextures<GlobalShaderResources::HeadMemberMetaData>(m_resources, *rttiStruct);
 
 	const rdr::HLSLStorage<GlobalShaderResources> hlslResources = m_resources;
 	const lib::Span<const Byte> hlslData = hlslResources.GetHLSLDataSpan();

@@ -44,6 +44,7 @@ TEST(SDD, StructRoundTrip)
 	original.position = math::Vector3f(4.f, 5.f, 6.f);
 	original.someEnum = ESomeEnum::C;
 	original.signedEnum = ESomeSignedEnum::Negative;
+	original.transientValue = 7;
 
 	SomeData1 loaded;
 	srl::SerializationHelper::DeserializeStruct(loaded, srl::SerializationHelper::SerializeStruct(original));
@@ -55,6 +56,7 @@ TEST(SDD, StructRoundTrip)
 	EXPECT_EQ(loaded.position, original.position);
 	EXPECT_EQ(loaded.someEnum, original.someEnum);
 	EXPECT_EQ(loaded.signedEnum, original.signedEnum);
+	EXPECT_EQ(loaded.transientValue, 3);
 }
 
 
@@ -131,6 +133,8 @@ TEST(SDD, MemberMetaData)
 	ASSERT_EQ(metaData.size(), 2u);
 	EXPECT_STREQ(metaData[0].name, "meta1");
 	EXPECT_STREQ(metaData[1].name, "meta2");
+	EXPECT_EQ(metaData[0].value, nullptr);
+	EXPECT_STREQ(type->members[0].GetMetaDataValue("meta2"), "value");
 }
 
 } // spt::sdd::tests

@@ -16,6 +16,7 @@
 #include "PropertiesPanel.h"
 #include "MeshPrefab.h"
 #include "LightPrefab.h"
+#include "GlobalShaderResources/GlobalShaderResources.h"
 
 namespace spt::ed
 {
@@ -152,6 +153,13 @@ void SandboxUIView::DrawUI()
 		ui::Property("View Settings", m_renderer.GetRenderView().settings)
 	};
 	ui::DrawPropertiesPanel("Renderer Properties", props);
+
+	gfx::GlobalShaderResourcesManager& globalResourcesManager = gfx::GlobalShaderResourcesManager::Get();
+	gfx::GlobalShaderResources globalResources = globalResourcesManager.GetResources();
+	if (ui::DrawPropertiesPanel("Global Shader Resources", globalResources))
+	{
+		globalResourcesManager.UpdateResources(globalResources);
+	}
 
 	ImGui::End();
 }

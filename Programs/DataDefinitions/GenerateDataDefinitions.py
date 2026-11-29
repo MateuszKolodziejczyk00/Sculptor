@@ -31,7 +31,7 @@ class SddError(Exception):
 
 
 class Member:
-	def __init__(self, type, name, default, minValue, maxValue, testDefault, metaData):
+	def __init__(self, type, name, default, minValue, maxValue, testDefault, metaData, transient):
 		self.type = type
 		self.name = name
 		self.default = default
@@ -39,6 +39,7 @@ class Member:
 		self.maxValue = maxValue
 		self.testDefault = testDefault
 		self.metaData = metaData
+		self.transient = transient
 
 
 class Struct:
@@ -164,11 +165,15 @@ class Parser:
 
 	def ParseMetaData(self):
 		self.Expect('(')
-		metaData = [ self.ExpectKind('ident')[1] ]
+		metaData = [ self.ParseMetaDataEntry() ]
 		while self.Accept(','):
-			metaData.append(self.ExpectKind('ident')[1])
+			metaData.append(self.ParseMetaDataEntry())
 		self.Expect(')')
 		return metaData
+
+	def ParseMetaDataEntry(self):
+		name = self.ExpectKind('ident')[1]
+		return (name, self.ExpectKind('string')[1] if self.Accept('=') else None)
 
 	def ParseAnnotationValue(self):
 		self.Accept('-')
@@ -236,6 +241,7 @@ class Parser:
 		minValue = None
 		maxValue = None
 		metaData = None
+		transient = False
 		for token, value in annotations:
 			if token[1] == 'test':
 				if value is None:
@@ -261,6 +267,10 @@ class Parser:
 				if metaData is not None:
 					self.Fail(token, "duplicate 'meta' annotation")
 				metaData = value
+			if token[1] == 'transient':
+				if value is not None:
+					self.Fail(token, "'transient' annotation doesn't take a value")
+				transient = True
 
 		typeTokens = [ self.ExpectKind('ident') ]
 		if self.Peek()[1] == '<':
@@ -279,7 +289,7 @@ class Parser:
 		default = self.ParseExpression((';',)) if self.Accept('=') else None
 
 		self.Expect(';')
-		return Member(JoinTokens(typeTokens, appendFloatSuffix=False), name, default, minValue, maxValue, testDefault, metaData)
+		return Member(JoinTokens(typeTokens, appendFloatSuffix=False), name, default, minValue, maxValue, testDefault, metaData, transient)
 
 
 def IsUnsuffixedFloat(text):
@@ -306,8 +316,9 @@ class StructGen:
 	def Generate(struct, lines):
 		lines += [ f'struct {struct.name}', '{' ]
 		lines += [ f'\t{m.type} {m.name} = {m.default if m.default is not None else "{}"};' for m in struct.members ]
-		lines += [ '', '\tvoid Serialize(srl::Serializer& serializer)', '\t{' ]
-		lines += [ f'\t\tserializer.Serialize("{m.name}", {m.name});' for m in struct.members ]
+		serialized = [ m for m in struct.members if not m.transient ]
+		lines += [ '', f'\tvoid Serialize(srl::Serializer&{" serializer" if serialized else ""})', '\t{' ]
+		lines += [ f'\t\tserializer.Serialize("{m.name}", {m.name});' for m in serialized ]
 		lines += [ '\t}', '};' ]
 
 
@@ -322,8 +333,9 @@ class ShaderStructGen:
 				lines.append(f'\tSHADER_STRUCT_FIELD({MacroArg(m.type)}, {m.name})')
 			else:
 				lines.append(f'\tSHADER_STRUCT_FIELD_DEFAULT({MacroArg(m.type)}, {m.name}, {MacroArg(m.default)})')
-		lines += [ 'END_SHADER_STRUCT();', '', '', f'inline void SerializeType(srl::Serializer& serializer, {struct.name}& data)', '{' ]
-		lines += [ f'\tserializer.Serialize("{m.name}", data.{m.name});' for m in struct.members ]
+		serialized = [ m for m in struct.members if not m.transient ]
+		lines += [ 'END_SHADER_STRUCT();', '', '', f'inline void SerializeType(srl::Serializer&{" serializer" if serialized else ""}, {struct.name}&{" data" if serialized else ""})', '{' ]
+		lines += [ f'\tserializer.Serialize("{m.name}", data.{m.name});' for m in serialized ]
 		lines.append('}')
 
 
@@ -358,8 +370,8 @@ def GenerateRTTIMemberBuilder(struct, member):
 	if member.maxValue is not None:
 		lines.append(f'\t\t.SetMaxValue<{member.type}>({member.maxValue})')
 	if member.metaData is not None:
-		metaDataArgs = ', '.join(f'"{name}"' for name in member.metaData)
-		lines.append(f'\t\t.SetMetaData({metaDataArgs})')
+		metaDataArgs = ', '.join(f'{{ "{name}" }}' if value is None else f'{{ "{name}", {value} }}' for name, value in member.metaData)
+		lines.append(f'\t\t.SetMetaData({{ {metaDataArgs} }})')
 	lines.append('\t\t.Build(),')
 	return lines
 

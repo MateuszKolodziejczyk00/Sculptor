@@ -256,6 +256,11 @@ static Bool HasFilterMatch(const rtti::RTTIStruct& rttiStruct, lib::StringView f
 {
 	for (const rtti::RTTIMember& member : rttiStruct.members)
 	{
+		if (member.HasMetaData("hidden"))
+		{
+			continue;
+		}
+
 		const rtti::RTTIPrimitive* memberPrimitive = rtti::GetType(member.type);
 		const rtti::RTTIStruct* memberStruct = memberPrimitive ? memberPrimitive->AsStruct() : nullptr;
 
@@ -301,6 +306,11 @@ static lib::StringView DrawFilter(lib::Span<char> buffer)
 
 static Bool GenericDrawProperty(const PropertyDrawContext& context, const rtti::RTTIMember& member, lib::Span<Byte> memberData)
 {
+	if (member.HasMetaData("hidden"))
+	{
+		return false;
+	}
+
 	const rtti::RTTIPrimitive* rttiPrimitive = rtti::GetType(member.type);
 	const rtti::RTTIStruct* rttiStruct = rttiPrimitive ? rttiPrimitive->AsStruct() : nullptr;
 	const rtti::RTTIEnum* rttiEnum     = rttiPrimitive ? rttiPrimitive->AsEnum()   : nullptr;

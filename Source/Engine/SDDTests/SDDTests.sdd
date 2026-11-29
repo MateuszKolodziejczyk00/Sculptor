@@ -16,12 +16,15 @@ struct SomeData1
 	ESomeEnum someEnum = ESomeEnum::B;
 
 	ESomeSignedEnum signedEnum;
+
+	[transient]
+	Int32 transientValue = 3;
 };
 
 
 struct SomeData2
 {
-	[min=0, max=10, meta=(meta1, meta2)]
+	[min=0, max=10, meta=(meta1, meta2="value")]
 	Int32 w = 9;
 };
 
