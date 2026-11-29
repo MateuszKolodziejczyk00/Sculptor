@@ -560,6 +560,89 @@ END_SHADER_STRUCT();
 
 } // vrt
 
+namespace pt_gi
+{
+
+BEGIN_SHADER_STRUCT(PTGIConstants)
+	SHADER_STRUCT_FIELD(Uint32,                            seed)
+	SHADER_STRUCT_FIELD(Real32,                            resolutionScale)
+	SHADER_STRUCT_FIELD(HeightFogParams,                   heightFog)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector3f>, skyViewLUT)
+	SHADER_STRUCT_FIELD(rdr::GPUPtr<AtmosphereParams>,     atmosphereParams)
+	SHADER_STRUCT_FIELD(GPUGBuffer,                        gpuGBuffer)
+	SHADER_STRUCT_FIELD(SSTracerData,                      ssrTracer)
+	SHADER_STRUCT_FIELD(Real32,                            ssrTraceLength)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector3f>, rwLuminance)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, rwSpecularHitDist)
+END_SHADER_STRUCT();
+
+
+RT_PSO(PTGIPSO)
+{
+	RAY_GEN_SHADER("Sculptor/SpecularReflections/PTGI.hlsl", PTGIRTG);
+
+	MISS_SHADERS(SHADER_ENTRY("Sculptor/SpecularReflections/PTGI.hlsl", GenericRTM));
+
+	HIT_GROUP
+	{
+		CLOSEST_HIT_SHADER("Sculptor/SpecularReflections/PTGI.hlsl", GenericCHS);
+		ANY_HIT_SHADER("Sculptor/SpecularReflections/PTGI.hlsl", GenericAH);
+
+		HIT_PERMUTATION_DOMAIN(mat::RTHitGroupPermutation);
+	};
+
+	PERMUTATION_DOMAIN(SharcShadersPermutation);
+
+	static void PrecachePSOs(rdr::PSOCompilerInterface& compiler, const rdr::PSOPrecacheParams& params)
+	{
+		const lib::DynamicArray<HitGroup> hitGroups = mat::MaterialsSubsystem::Get().GetRTHitGroups<HitGroup>();
+		const rhi::RayTracingPipelineDefinition psoDefinition{ .maxRayRecursionDepth = 1u };
+		CompilePermutation(compiler, psoDefinition, hitGroups, SharcShadersPermutation{ .SHARC_DEMODULATE_MATERIALS = false });
+		CompilePermutation(compiler, psoDefinition, hitGroups, SharcShadersPermutation{ .SHARC_DEMODULATE_MATERIALS = true });
+	}
+};
+
+
+static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, ViewRenderingSpec& viewSpec)
+{
+	SPT_PROFILER_FUNCTION();
+
+	ShadingViewContext& viewContext = viewSpec.GetShadingViewContext();
+	const RenderViewSettings& settings = viewSpec.GetSettings();
+
+	SPT_CHECK_MSG(viewSpec.GetBlackboard().Get<ShadingViewRenderingSystemsInfo>().useUnifiedDenoising, "PT GI requires DLSS RR");
+	SPT_CHECK(viewContext.sharcCacheParams.IsValid());
+
+	const AtmosphereContext& atmosphereContext = rendererInterface.GetRenderSystemChecked<AtmosphereRenderSystem>().GetAtmosphereContext();
+
+	const math::Vector2u resolution = viewSpec.GetRenderingRes();
+
+	const rg::RGTextureViewHandle specularHitDist = graphBuilder.CreateTextureView(RG_DEBUG_NAME("PT GI Specular Hit Dist"), rg::TextureDef(resolution, rhi::EFragmentFormat::RGBA16_S_Float));
+
+	constexpr Uint32 baseSeed = 0x5B1E3A77u;
+
+	PTGIConstants shaderConstants;
+	shaderConstants.seed              = static_cast<Uint32>(lib::HashCombine(baseSeed, viewSpec.GetFrameIdx()));
+	shaderConstants.resolutionScale   = settings.reflections.ptGIResolutionScale;
+	shaderConstants.heightFog         = viewSpec.GetRenderSystemChecked<ParticipatingMediaViewRenderSystem>().GetHeightFogParams();
+	shaderConstants.skyViewLUT        = viewContext.skyViewLUT;
+	shaderConstants.atmosphereParams  = atmosphereContext.atmosphereParams;
+	shaderConstants.gpuGBuffer        = viewContext.gBuffer.GetGPUGBuffer(viewContext.depth);
+	shaderConstants.ssrTracer         = CreateScreenSpaceTracerData(viewContext.linearDepth, settings.reflections.ssrtSteps);
+	shaderConstants.ssrTraceLength    = settings.reflections.ssrtTraceLength;
+	shaderConstants.rwLuminance       = viewContext.luminance;
+	shaderConstants.rwSpecularHitDist = specularHitDist;
+
+	graphBuilder.TraceRays(RG_DEBUG_NAME("PT GI"),
+						   PTGIPSO::GetPermutation(SharcGICache::GetShadersPermutation(settings.sharc)),
+						   resolution,
+						   rg::ShaderParams(shaderConstants, viewContext.cloudscapeProbesParams, viewContext.sharcCacheParams));
+
+	viewContext.specularHitDistance = specularHitDist;
+}
+
+} // pt_gi
+
 #if SPT_ENABLE_SCENE_RENDERER_STATS
 namespace stats
 {
@@ -626,28 +709,36 @@ void SpecularReflectionsRenderStage::BeginFrame(const RenderScene& renderScene, 
 
 	ShadingViewResourcesUsageInfo& resourcesUsageInfo = viewSpec.GetBlackboard().Get<ShadingViewResourcesUsageInfo>();
 
-	m_renderHalfResReflections = settings.halfRes;
-
-	if (m_renderHalfResReflections)
+	if (settings.usePTGI)
 	{
-		resourcesUsageInfo.useHalfResRoughnessWithHistory = true;
-		resourcesUsageInfo.useHalfResBaseColorWithHistory = true;
-		resourcesUsageInfo.useLinearDepthHalfRes          = true;
+		resourcesUsageInfo.useLinearDepth = true;
+		m_denoiser.InvalidateHistory();
 	}
 	else
 	{
-		resourcesUsageInfo.useRoughnessHistory             = true;
-		resourcesUsageInfo.useBaseColorHistory             = true;
-		resourcesUsageInfo.useOctahedronNormalsWithHistory = true;
-		resourcesUsageInfo.useLinearDepth                  = true;
-	}
+		m_renderHalfResReflections = settings.halfRes;
 
-	if (m_variableRateRenderer.GetVariableRateSettings().permutationSettings.useLargeTile != settings.useLargeTile)
-	{
-		vrt::VariableRateSettings newVariableRateSettings = m_variableRateRenderer.GetVariableRateSettings();
-		newVariableRateSettings.permutationSettings.useLargeTile = settings.useLargeTile;
+		if (m_renderHalfResReflections)
+		{
+			resourcesUsageInfo.useHalfResRoughnessWithHistory = true;
+			resourcesUsageInfo.useHalfResBaseColorWithHistory = true;
+			resourcesUsageInfo.useLinearDepthHalfRes          = true;
+		}
+		else
+		{
+			resourcesUsageInfo.useRoughnessHistory             = true;
+			resourcesUsageInfo.useBaseColorHistory             = true;
+			resourcesUsageInfo.useOctahedronNormalsWithHistory = true;
+			resourcesUsageInfo.useLinearDepth                  = true;
+		}
 
-		m_variableRateRenderer.Reinitialize(newVariableRateSettings);
+		if (m_variableRateRenderer.GetVariableRateSettings().permutationSettings.useLargeTile != settings.useLargeTile)
+		{
+			vrt::VariableRateSettings newVariableRateSettings = m_variableRateRenderer.GetVariableRateSettings();
+			newVariableRateSettings.permutationSettings.useLargeTile = settings.useLargeTile;
+
+			m_variableRateRenderer.Reinitialize(newVariableRateSettings);
+		}
 	}
 }
 
@@ -661,250 +752,257 @@ void SpecularReflectionsRenderStage::OnRender(rg::RenderGraphBuilder& graphBuild
 
 		UpdateSharcCache(graphBuilder, rendererInterface, renderScene, viewSpec, stageContext);
 
-		const RenderView& renderView = viewSpec.GetRenderView();
-
-		const ShadingViewContext& viewContext = viewSpec.GetShadingViewContext();
-
-		const ShadingViewRenderingSystemsInfo& viewSystemsInfo = viewSpec.GetBlackboard().Get<ShadingViewRenderingSystemsInfo>();
-
-		const ReflectionsSettings& settings = viewSpec.GetSettings().reflections;
-
-		const Bool isHalfRes = m_renderHalfResReflections;
-
-		const math::Vector2u resolution = isHalfRes ? viewSpec.GetRenderingHalfRes() : viewSpec.GetRenderingRes();
-
-		const rg::RGTextureViewHandle motionTexture       = isHalfRes ? viewContext.motionHalfRes : viewContext.motion;
-		const rg::RGTextureViewHandle historyDepthTexture = isHalfRes ? viewContext.historyDepthHalfRes : viewContext.historyDepth;
-
-		const rg::RGTextureViewHandle vrReprojectionSuccessMask = vrt::CreateReprojectionSuccessMask(graphBuilder, resolution, m_variableRateRenderer.GetVariableRateSettings());
-
-		vrt::VariableRateReprojectionParams reprojectionParams
+		if (viewSpec.GetSettings().reflections.usePTGI)
 		{
-			.motionTexture           = motionTexture,
-			.reprojectionSuccessMask = vrReprojectionSuccessMask,
-		};
-
-		if (settings.useDepthTestForReprojection)
+			pt_gi::Render(graphBuilder, rendererInterface, viewSpec);
+		}
+		else
 		{
-			reprojectionParams.geometryData = vrt::VariableRateReprojectionParams::Geometry
+			const RenderView& renderView = viewSpec.GetRenderView();
+
+			const ShadingViewContext& viewContext = viewSpec.GetShadingViewContext();
+
+			const ShadingViewRenderingSystemsInfo& viewSystemsInfo = viewSpec.GetBlackboard().Get<ShadingViewRenderingSystemsInfo>();
+
+			const ReflectionsSettings& settings = viewSpec.GetSettings().reflections;
+
+			const Bool isHalfRes = m_renderHalfResReflections;
+
+			const math::Vector2u resolution = isHalfRes ? viewSpec.GetRenderingHalfRes() : viewSpec.GetRenderingRes();
+
+			const rg::RGTextureViewHandle motionTexture       = isHalfRes ? viewContext.motionHalfRes : viewContext.motion;
+			const rg::RGTextureViewHandle historyDepthTexture = isHalfRes ? viewContext.historyDepthHalfRes : viewContext.historyDepth;
+
+			const rg::RGTextureViewHandle vrReprojectionSuccessMask = vrt::CreateReprojectionSuccessMask(graphBuilder, resolution, m_variableRateRenderer.GetVariableRateSettings());
+
+			vrt::VariableRateReprojectionParams reprojectionParams
 			{
-				.currentDepth   = isHalfRes ? viewContext.depthHalfRes : viewContext.depth,
-				.currentNormals = isHalfRes ? viewContext.octahedronNormals : viewContext.normalsHalfRes,
-				.historyDepth   = historyDepthTexture,
-				.renderView     = &renderView
+				.motionTexture           = motionTexture,
+				.reprojectionSuccessMask = vrReprojectionSuccessMask,
 			};
-		}
 
-		m_variableRateRenderer.Reproject(graphBuilder, reprojectionParams);
-
-		const Bool hasValidHistory = historyDepthTexture.IsValid() && historyDepthTexture->GetResolution2D() == resolution;
-
-		vrt::TracesAllocationDefinition tracesAllocationDefinition;
-		tracesAllocationDefinition.debugName                        = RG_DEBUG_NAME("Specular Reflections");
-		tracesAllocationDefinition.resolution                       = resolution;
-		tracesAllocationDefinition.variableRateTexture              = graphBuilder.AcquireExternalTextureView(m_variableRateRenderer.GetVariableRateTexture());
-		tracesAllocationDefinition.vrtPermutationSettings           = m_variableRateRenderer.GetPermutationSettings();
-		tracesAllocationDefinition.outputTracesAndDispatchGroupsNum = true;
-		tracesAllocationDefinition.traceIdx                         = viewSpec.GetFrameIdx();
-		const vrt::TracesAllocation tracesAllocation = AllocateTraces(graphBuilder, tracesAllocationDefinition);
-
-		SpecularReflectionsParams params;
-		params.resolution         = resolution;
-		params.skyViewLUT         = viewContext.skyViewLUT;
-		params.resetAccumulation  = stageContext.rendererSettings.resetAccumulation;
-
-		if (isHalfRes)
-		{
-			params.normalsTexture          = viewContext.normalsHalfRes;
-			params.historyNormalsTexture   = viewContext.historyNormalsHalfRes;
-			params.roughnessTexture        = viewContext.roughnessHalfRes;
-			params.historyRoughnessTexture = viewContext.historyRoughnessHalfRes;
-			params.baseColorTexture        = viewContext.baseColorHalfRes;
-			params.depthTexture            = viewContext.depthHalfRes;
-			params.depthHistoryTexture     = viewContext.historyDepthHalfRes;
-			params.linearDepthTexture      = viewContext.linearDepthHalfRes;
-			params.motionTexture           = viewContext.motionHalfRes;
-		}
-		else
-		{
-			params.normalsTexture          = viewContext.octahedronNormals;
-			params.historyNormalsTexture   = viewContext.historyOctahedronNormals;
-			params.roughnessTexture        = viewContext.gBuffer[GBuffer::Texture::Roughness];
-			params.historyRoughnessTexture = viewContext.historyRoughness;
-			params.baseColorTexture        = viewContext.gBuffer[GBuffer::Texture::BaseColorMetallic];
-			params.depthTexture            = viewContext.depth;
-			params.depthHistoryTexture     = viewContext.historyDepth;
-			params.linearDepthTexture      = viewContext.linearDepth;
-			params.motionTexture           = viewContext.motion;
-		}
-
-		const math::Vector2u reservoirsResolution = sr_restir::ComputeReservoirsResolution(resolution);
-		const rg::RGBufferViewHandle reservoirsBuffer = sr_restir::CreateReservoirsBuffer(graphBuilder, reservoirsResolution);
-
-		graphBuilder.FillFullBuffer(RG_DEBUG_NAME("Initialize reservoirs"), reservoirsBuffer, 0u);
-
-		trace::TraceParams traceParams;
-		traceParams.tracesAllocation     = tracesAllocation;
-		traceParams.reservoirsResolution = reservoirsResolution;
-		traceParams.reservoirsBuffer     = reservoirsBuffer;
-
-		trace::GenerateReservoirs(graphBuilder, rendererInterface, RG_DEBUG_NAME("1st Pass"), renderScene, viewSpec, params, traceParams);
-
-		const rg::RGTextureViewHandle specularLuminanceHitDistanceTexture = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Specular Luminance Hit Distance Texture"), rg::TextureDef(params.resolution, rhi::EFragmentFormat::RGBA16_S_Float));
-		const rg::RGTextureViewHandle diffuseLuminanceHitDistanceTexture  = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Diffuse Hit Distance Texture"), rg::TextureDef(params.resolution, rhi::EFragmentFormat::RGBA16_S_Float));
-		const rg::RGTextureViewHandle lightDirectionTexture               = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Light Direction Texture"), rg::TextureDef(params.resolution, rhi::EFragmentFormat::RG16_UN_Float));
-
-		const lib::StaticArray<sr_restir::SpatialResamplingPassParams, 2u> spatialResamplingPasses =
-		{
-			sr_restir::SpatialResamplingPassParams{
-				.resamplingRangeMultiplier        = 1.f,
-				.samplesNum                       = 4u,
-				.enableScreenSpaceVisibilityTrace = settings.spatialResamplingSSVisibilityTest,
-				.resampleOnlyFromTracedPixels     = settings.resampleOnlyFromTracedPixels
-			},
-			sr_restir::SpatialResamplingPassParams{
-				.resamplingRangeMultiplier        = 0.2f,
-				.samplesNum                       = 2u,
-				.enableScreenSpaceVisibilityTrace = settings.spatialResamplingSSVisibilityTest,
-				.resampleOnlyFromTracedPixels     = settings.resampleOnlyFromTracedPixels
+			if (settings.useDepthTestForReprojection)
+			{
+				reprojectionParams.geometryData = vrt::VariableRateReprojectionParams::Geometry
+				{
+					.currentDepth   = isHalfRes ? viewContext.depthHalfRes : viewContext.depth,
+					.currentNormals = isHalfRes ? viewContext.octahedronNormals : viewContext.normalsHalfRes,
+					.historyDepth   = historyDepthTexture,
+					.renderView     = &renderView
+				};
 			}
-		};
 
-		const SizeType activeResamplingPassesNum = std::min(spatialResamplingPasses.size(), static_cast<SizeType>(settings.spatialResamplingIterations));
-		const lib::Span<const sr_restir::SpatialResamplingPassParams> activeResamplingPasses = { spatialResamplingPasses.data(), activeResamplingPassesNum };
+			m_variableRateRenderer.Reproject(graphBuilder, reprojectionParams);
 
-		const Bool enableDistanceBasedMaxAge = settings.enableHitDistanceBasedMaxAge && !viewSystemsInfo.useUnifiedDenoising;
+			const Bool hasValidHistory = historyDepthTexture.IsValid() && historyDepthTexture->GetResolution2D() == resolution;
 
-		sr_restir::ResamplingParams resamplingParams(viewSpec, renderScene);
-		resamplingParams.initialReservoirBuffer          = reservoirsBuffer;
-		resamplingParams.depthTexture                    = params.depthTexture;
-		resamplingParams.normalsTexture                  = params.normalsTexture;
-		resamplingParams.propsTexture                    = params.roughnessTexture;
-		resamplingParams.baseColorTexture                = params.baseColorTexture;
-		resamplingParams.historyDepthTexture             = params.depthHistoryTexture;
-		resamplingParams.historyNormalsTexture           = params.historyNormalsTexture;
-		resamplingParams.historyPropsTexture             = params.historyRoughnessTexture;
-		resamplingParams.historyBaseColorTexture         = isHalfRes ? viewContext.historyBaseColorHalfRes : viewContext.historyBaseColor;
-		resamplingParams.outSpecularLuminanceDistTexture = specularLuminanceHitDistanceTexture;
-		resamplingParams.outDiffuseLuminanceDistTexture  = diffuseLuminanceHitDistanceTexture;
-		resamplingParams.outLightDirectionTexture        = lightDirectionTexture;
-		resamplingParams.motionTexture                   = params.motionTexture;
-		resamplingParams.historySpecularHitDist          = !viewSystemsInfo.useUnifiedDenoising ? m_denoiser.GetHistorySpecularHitDist(graphBuilder) : nullptr;
-		resamplingParams.tracesAllocation                = tracesAllocation;
-		resamplingParams.vrReprojectionSuccessMask       = vrReprojectionSuccessMask;
-		resamplingParams.enableTemporalResampling        = hasValidHistory && settings.enableTemporalResampling;
-		resamplingParams.spatialResamplingPasses         = activeResamplingPasses;
-		resamplingParams.doFullFinalVisibilityCheck      = settings.fullFinalVisibilityCheck;
-		resamplingParams.enableSecondTracingPass         = settings.enableSecondTracingPass;
-		resamplingParams.variableRateTileSizeBitOffset   = vrt::GetTileSizeBitOffset(m_variableRateRenderer.GetVariableRateSettings());
-		resamplingParams.enableHitDistanceBasedMaxAge    = enableDistanceBasedMaxAge;
-		resamplingParams.enableFireflyFilter             = settings.enableFireflyFilter && !viewSystemsInfo.useUnifiedDenoising;
-		resamplingParams.reservoirMaxAge                 = settings.reservoirMaxAge;
-		resamplingParams.resamplingRangeStep             = settings.resamplingRangeStep;
-		resamplingParams.ssrStepsNum                     = settings.ssrtSteps;
-		resamplingParams.ssrTraceLength                  = settings.ssrtTraceLength;
-		resamplingParams.heightFogParams                 = viewSpec.GetRenderSystemChecked<ParticipatingMediaViewRenderSystem>().GetHeightFogParams();
+			vrt::TracesAllocationDefinition tracesAllocationDefinition;
+			tracesAllocationDefinition.debugName                        = RG_DEBUG_NAME("Specular Reflections");
+			tracesAllocationDefinition.resolution                       = resolution;
+			tracesAllocationDefinition.variableRateTexture              = graphBuilder.AcquireExternalTextureView(m_variableRateRenderer.GetVariableRateTexture());
+			tracesAllocationDefinition.vrtPermutationSettings           = m_variableRateRenderer.GetPermutationSettings();
+			tracesAllocationDefinition.outputTracesAndDispatchGroupsNum = true;
+			tracesAllocationDefinition.traceIdx                         = viewSpec.GetFrameIdx();
+			const vrt::TracesAllocation tracesAllocation = AllocateTraces(graphBuilder, tracesAllocationDefinition);
 
-		const sr_restir::InitialResamplingResult initialResamplingResult = m_resampler.ExecuteInitialResampling(graphBuilder, resamplingParams);
-
-		const vrt::TracesAllocation& additionalTracesAllocation = initialResamplingResult.additionalTracesAllocation;
-		if (additionalTracesAllocation.IsValid())
-		{
-			trace::TraceParams additionalTracesParams;
-			additionalTracesParams.tracesAllocation     = additionalTracesAllocation;
-			additionalTracesParams.reservoirsResolution = reservoirsResolution;
-			additionalTracesParams.reservoirsBuffer     = initialResamplingResult.resampledReservoirsBuffer;
-
-			trace::GenerateReservoirs(graphBuilder, rendererInterface, RG_DEBUG_NAME("2nd Pass"), renderScene, viewSpec, params, additionalTracesParams);
-		}
-
-		m_resampler.ExecuteFinalResampling(graphBuilder, resamplingParams, initialResamplingResult);
-
-		rg::RGTextureViewHandle specularReflectionsFullRes;
-		rg::RGTextureViewHandle diffuseReflectionsFullRes;
-		rg::RGTextureViewHandle varianceEstimation;
-
-		if (viewSystemsInfo.useUnifiedDenoising)
-		{
-			m_denoiser.InvalidateHistory();
+			SpecularReflectionsParams params;
+			params.resolution         = resolution;
+			params.skyViewLUT         = viewContext.skyViewLUT;
+			params.resetAccumulation  = stageContext.rendererSettings.resetAccumulation;
 
 			if (isHalfRes)
 			{
-				SPT_CHECK_NO_ENTRY();
+				params.normalsTexture          = viewContext.normalsHalfRes;
+				params.historyNormalsTexture   = viewContext.historyNormalsHalfRes;
+				params.roughnessTexture        = viewContext.roughnessHalfRes;
+				params.historyRoughnessTexture = viewContext.historyRoughnessHalfRes;
+				params.baseColorTexture        = viewContext.baseColorHalfRes;
+				params.depthTexture            = viewContext.depthHalfRes;
+				params.depthHistoryTexture     = viewContext.historyDepthHalfRes;
+				params.linearDepthTexture      = viewContext.linearDepthHalfRes;
+				params.motionTexture           = viewContext.motionHalfRes;
 			}
 			else
 			{
-				specularReflectionsFullRes = specularLuminanceHitDistanceTexture;
-				diffuseReflectionsFullRes  = diffuseLuminanceHitDistanceTexture;
+				params.normalsTexture          = viewContext.octahedronNormals;
+				params.historyNormalsTexture   = viewContext.historyOctahedronNormals;
+				params.roughnessTexture        = viewContext.gBuffer[GBuffer::Texture::Roughness];
+				params.historyRoughnessTexture = viewContext.historyRoughness;
+				params.baseColorTexture        = viewContext.gBuffer[GBuffer::Texture::BaseColorMetallic];
+				params.depthTexture            = viewContext.depth;
+				params.depthHistoryTexture     = viewContext.historyDepth;
+				params.linearDepthTexture      = viewContext.linearDepth;
+				params.motionTexture           = viewContext.motion;
 			}
 
-			//TODO: Temporary, doesn't matter in practice
-			varianceEstimation = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Variance Estimation"), rg::TextureDef(resolution, rhi::EFragmentFormat::RG16_S_Float));
-		}
-		else
-		{
-			const sr_denoiser::Denoiser::Result denoiserResult = denoise::Denoise(graphBuilder,
-																				  renderScene,
-																				  viewSpec,
-																				  m_denoiser,
-																				  params,
-																				  specularLuminanceHitDistanceTexture,
-																				  diffuseLuminanceHitDistanceTexture,
-																				  lightDirectionTexture);
+			const math::Vector2u reservoirsResolution = sr_restir::ComputeReservoirsResolution(resolution);
+			const rg::RGBufferViewHandle reservoirsBuffer = sr_restir::CreateReservoirsBuffer(graphBuilder, reservoirsResolution);
 
-			if (isHalfRes)
+			graphBuilder.FillFullBuffer(RG_DEBUG_NAME("Initialize reservoirs"), reservoirsBuffer, 0u);
+
+			trace::TraceParams traceParams;
+			traceParams.tracesAllocation     = tracesAllocation;
+			traceParams.reservoirsResolution = reservoirsResolution;
+			traceParams.reservoirsBuffer     = reservoirsBuffer;
+
+			trace::GenerateReservoirs(graphBuilder, rendererInterface, RG_DEBUG_NAME("1st Pass"), renderScene, viewSpec, params, traceParams);
+
+			const rg::RGTextureViewHandle specularLuminanceHitDistanceTexture = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Specular Luminance Hit Distance Texture"), rg::TextureDef(params.resolution, rhi::EFragmentFormat::RGBA16_S_Float));
+			const rg::RGTextureViewHandle diffuseLuminanceHitDistanceTexture  = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Diffuse Hit Distance Texture"), rg::TextureDef(params.resolution, rhi::EFragmentFormat::RGBA16_S_Float));
+			const rg::RGTextureViewHandle lightDirectionTexture               = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Light Direction Texture"), rg::TextureDef(params.resolution, rhi::EFragmentFormat::RG16_UN_Float));
+
+			const lib::StaticArray<sr_restir::SpatialResamplingPassParams, 2u> spatialResamplingPasses =
 			{
+				sr_restir::SpatialResamplingPassParams{
+					.resamplingRangeMultiplier        = 1.f,
+					.samplesNum                       = 4u,
+					.enableScreenSpaceVisibilityTrace = settings.spatialResamplingSSVisibilityTest,
+					.resampleOnlyFromTracedPixels     = settings.resampleOnlyFromTracedPixels
+				},
+				sr_restir::SpatialResamplingPassParams{
+					.resamplingRangeMultiplier        = 0.2f,
+					.samplesNum                       = 2u,
+					.enableScreenSpaceVisibilityTrace = settings.spatialResamplingSSVisibilityTest,
+					.resampleOnlyFromTracedPixels     = settings.resampleOnlyFromTracedPixels
+				}
+			};
+
+			const SizeType activeResamplingPassesNum = std::min(spatialResamplingPasses.size(), static_cast<SizeType>(settings.spatialResamplingIterations));
+			const lib::Span<const sr_restir::SpatialResamplingPassParams> activeResamplingPasses = { spatialResamplingPasses.data(), activeResamplingPassesNum };
+
+			const Bool enableDistanceBasedMaxAge = settings.enableHitDistanceBasedMaxAge && !viewSystemsInfo.useUnifiedDenoising;
+
+			sr_restir::ResamplingParams resamplingParams(viewSpec, renderScene);
+			resamplingParams.initialReservoirBuffer          = reservoirsBuffer;
+			resamplingParams.depthTexture                    = params.depthTexture;
+			resamplingParams.normalsTexture                  = params.normalsTexture;
+			resamplingParams.propsTexture                    = params.roughnessTexture;
+			resamplingParams.baseColorTexture                = params.baseColorTexture;
+			resamplingParams.historyDepthTexture             = params.depthHistoryTexture;
+			resamplingParams.historyNormalsTexture           = params.historyNormalsTexture;
+			resamplingParams.historyPropsTexture             = params.historyRoughnessTexture;
+			resamplingParams.historyBaseColorTexture         = isHalfRes ? viewContext.historyBaseColorHalfRes : viewContext.historyBaseColor;
+			resamplingParams.outSpecularLuminanceDistTexture = specularLuminanceHitDistanceTexture;
+			resamplingParams.outDiffuseLuminanceDistTexture  = diffuseLuminanceHitDistanceTexture;
+			resamplingParams.outLightDirectionTexture        = lightDirectionTexture;
+			resamplingParams.motionTexture                   = params.motionTexture;
+			resamplingParams.historySpecularHitDist          = !viewSystemsInfo.useUnifiedDenoising ? m_denoiser.GetHistorySpecularHitDist(graphBuilder) : nullptr;
+			resamplingParams.tracesAllocation                = tracesAllocation;
+			resamplingParams.vrReprojectionSuccessMask       = vrReprojectionSuccessMask;
+			resamplingParams.enableTemporalResampling        = hasValidHistory && settings.enableTemporalResampling;
+			resamplingParams.spatialResamplingPasses         = activeResamplingPasses;
+			resamplingParams.doFullFinalVisibilityCheck      = settings.fullFinalVisibilityCheck;
+			resamplingParams.enableSecondTracingPass         = settings.enableSecondTracingPass;
+			resamplingParams.variableRateTileSizeBitOffset   = vrt::GetTileSizeBitOffset(m_variableRateRenderer.GetVariableRateSettings());
+			resamplingParams.enableHitDistanceBasedMaxAge    = enableDistanceBasedMaxAge;
+			resamplingParams.enableFireflyFilter             = settings.enableFireflyFilter && !viewSystemsInfo.useUnifiedDenoising;
+			resamplingParams.reservoirMaxAge                 = settings.reservoirMaxAge;
+			resamplingParams.resamplingRangeStep             = settings.resamplingRangeStep;
+			resamplingParams.ssrStepsNum                     = settings.ssrtSteps;
+			resamplingParams.ssrTraceLength                  = settings.ssrtTraceLength;
+			resamplingParams.heightFogParams                 = viewSpec.GetRenderSystemChecked<ParticipatingMediaViewRenderSystem>().GetHeightFogParams();
+
+			const sr_restir::InitialResamplingResult initialResamplingResult = m_resampler.ExecuteInitialResampling(graphBuilder, resamplingParams);
+
+			const vrt::TracesAllocation& additionalTracesAllocation = initialResamplingResult.additionalTracesAllocation;
+			if (additionalTracesAllocation.IsValid())
+			{
+				trace::TraceParams additionalTracesParams;
+				additionalTracesParams.tracesAllocation     = additionalTracesAllocation;
+				additionalTracesParams.reservoirsResolution = reservoirsResolution;
+				additionalTracesParams.reservoirsBuffer     = initialResamplingResult.resampledReservoirsBuffer;
+
+				trace::GenerateReservoirs(graphBuilder, rendererInterface, RG_DEBUG_NAME("2nd Pass"), renderScene, viewSpec, params, additionalTracesParams);
+			}
+
+			m_resampler.ExecuteFinalResampling(graphBuilder, resamplingParams, initialResamplingResult);
+
+			rg::RGTextureViewHandle specularReflectionsFullRes;
+			rg::RGTextureViewHandle diffuseReflectionsFullRes;
+			rg::RGTextureViewHandle varianceEstimation;
+
+			if (viewSystemsInfo.useUnifiedDenoising)
+			{
+				m_denoiser.InvalidateHistory();
+
+				if (isHalfRes)
 				{
-					upsampler::DepthBasedUpsampleParams specularUpsampleParams;
-					specularUpsampleParams.debugName               = RG_DEBUG_NAME("Upsample Specular Reflections");
-					specularUpsampleParams.depth                   = viewContext.depth;
-					specularUpsampleParams.depthHalfRes            = viewContext.depthHalfRes;
-					specularUpsampleParams.normalsHalfRes          = viewContext.normalsHalfRes;
-					specularUpsampleParams.fireflyFilteringEnabled = true;
-					specularReflectionsFullRes = upsampler::DepthBasedUpsample(graphBuilder, denoiserResult.denoisedSpecular, specularUpsampleParams);
+					SPT_CHECK_NO_ENTRY();
+				}
+				else
+				{
+					specularReflectionsFullRes = specularLuminanceHitDistanceTexture;
+					diffuseReflectionsFullRes  = diffuseLuminanceHitDistanceTexture;
 				}
 
-				{
-					upsampler::DepthBasedUpsampleParams diffuseUpsampleParams;
-					diffuseUpsampleParams.debugName               = RG_DEBUG_NAME("Upsample Diffuse Reflections");
-					diffuseUpsampleParams.depth                   = viewContext.depth;
-					diffuseUpsampleParams.depthHalfRes            = viewContext.depthHalfRes;
-					diffuseUpsampleParams.normalsHalfRes          = viewContext.normalsHalfRes;
-					diffuseUpsampleParams.fireflyFilteringEnabled = true;
-					diffuseReflectionsFullRes = upsampler::DepthBasedUpsample(graphBuilder, denoiserResult.denoisedDiffuse, diffuseUpsampleParams);
-				}
+				//TODO: Temporary, doesn't matter in practice
+				varianceEstimation = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Variance Estimation"), rg::TextureDef(resolution, rhi::EFragmentFormat::RG16_S_Float));
 			}
 			else
 			{
-				specularReflectionsFullRes = denoiserResult.denoisedSpecular;
-				diffuseReflectionsFullRes  = denoiserResult.denoisedDiffuse;
+				const sr_denoiser::Denoiser::Result denoiserResult = denoise::Denoise(graphBuilder,
+																					  renderScene,
+																					  viewSpec,
+																					  m_denoiser,
+																					  params,
+																					  specularLuminanceHitDistanceTexture,
+																					  diffuseLuminanceHitDistanceTexture,
+																					  lightDirectionTexture);
+
+				if (isHalfRes)
+				{
+					{
+						upsampler::DepthBasedUpsampleParams specularUpsampleParams;
+						specularUpsampleParams.debugName               = RG_DEBUG_NAME("Upsample Specular Reflections");
+						specularUpsampleParams.depth                   = viewContext.depth;
+						specularUpsampleParams.depthHalfRes            = viewContext.depthHalfRes;
+						specularUpsampleParams.normalsHalfRes          = viewContext.normalsHalfRes;
+						specularUpsampleParams.fireflyFilteringEnabled = true;
+						specularReflectionsFullRes = upsampler::DepthBasedUpsample(graphBuilder, denoiserResult.denoisedSpecular, specularUpsampleParams);
+					}
+
+					{
+						upsampler::DepthBasedUpsampleParams diffuseUpsampleParams;
+						diffuseUpsampleParams.debugName               = RG_DEBUG_NAME("Upsample Diffuse Reflections");
+						diffuseUpsampleParams.depth                   = viewContext.depth;
+						diffuseUpsampleParams.depthHalfRes            = viewContext.depthHalfRes;
+						diffuseUpsampleParams.normalsHalfRes          = viewContext.normalsHalfRes;
+						diffuseUpsampleParams.fireflyFilteringEnabled = true;
+						diffuseReflectionsFullRes = upsampler::DepthBasedUpsample(graphBuilder, denoiserResult.denoisedDiffuse, diffuseUpsampleParams);
+					}
+				}
+				else
+				{
+					specularReflectionsFullRes = denoiserResult.denoisedSpecular;
+					diffuseReflectionsFullRes  = denoiserResult.denoisedDiffuse;
+				}
+
+				varianceEstimation = denoiserResult.varianceEstimation;
 			}
 
-			varianceEstimation = denoiserResult.varianceEstimation;
-		}
+			SPT_CHECK(specularReflectionsFullRes.IsValid())
+			SPT_CHECK(diffuseReflectionsFullRes.IsValid())
 
-		SPT_CHECK(specularReflectionsFullRes.IsValid())
-		SPT_CHECK(diffuseReflectionsFullRes.IsValid())
+			const rg::RGTextureViewHandle reflectionsInfluenceTexture = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Reflections Influence Texture"), rg::TextureDef(resolution, rhi::EFragmentFormat::RG16_S_Float));
 
-		const rg::RGTextureViewHandle reflectionsInfluenceTexture = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Reflections Influence Texture"), rg::TextureDef(resolution, rhi::EFragmentFormat::RG16_S_Float));
+			RTReflectionsViewData reflectionsViewData;
+			reflectionsViewData.finalDiffuseGI       = diffuseReflectionsFullRes;
+			reflectionsViewData.finalSpecularGI      = specularReflectionsFullRes;
 
-		RTReflectionsViewData reflectionsViewData;
-		reflectionsViewData.finalDiffuseGI       = diffuseReflectionsFullRes;
-		reflectionsViewData.finalSpecularGI      = specularReflectionsFullRes;
+			reflectionsViewData.reflectionsInfluenceTexture  = reflectionsInfluenceTexture;
+			reflectionsViewData.varianceEstimation           = varianceEstimation;
+			reflectionsViewData.halfResReflections           = isHalfRes;
 
-		reflectionsViewData.reflectionsInfluenceTexture  = reflectionsInfluenceTexture;
-		reflectionsViewData.varianceEstimation           = varianceEstimation;
-		reflectionsViewData.halfResReflections           = isHalfRes;
+			viewSpec.GetBlackboard().Create<RTReflectionsViewData>(reflectionsViewData);
 
-		viewSpec.GetBlackboard().Create<RTReflectionsViewData>(reflectionsViewData);
+			viewSpec.GetShadingViewContext().specularHitDistance = specularReflectionsFullRes;
 
-		viewSpec.GetShadingViewContext().specularHitDistance = specularReflectionsFullRes;
-
-		viewSpec.GetRenderViewEntry(ERenderViewEntry::RenderVariableRateTexture).AddRawMember(this, &SpecularReflectionsRenderStage::RenderVariableRateTexture);
+			viewSpec.GetRenderViewEntry(ERenderViewEntry::RenderVariableRateTexture).AddRawMember(this, &SpecularReflectionsRenderStage::RenderVariableRateTexture);
 
 #if SPT_ENABLE_SCENE_RENDERER_STATS
-		stats::RecordStatsSample(graphBuilder, resolution, tracesAllocation, additionalTracesAllocation);
+			stats::RecordStatsSample(graphBuilder, resolution, tracesAllocation, additionalTracesAllocation);
 #endif // SPT_ENABLE_SCENE_RENDERER_STATS
+		}
 	}
 }
 

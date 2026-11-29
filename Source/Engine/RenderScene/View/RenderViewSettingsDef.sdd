@@ -222,6 +222,11 @@ struct ReflectionsSettings
 	Bool useDepthTestForReprojection = false;
 	Bool useSharc                    = true;
 
+	Bool usePTGI               = true;
+
+	[min=0, max=1]
+	Real32 ptGIResolutionScale = 0.5f;
+
 	Bool enableTemporalResampling = true;
 
 	[min=0, max=2]
@@ -283,6 +288,14 @@ struct StochasticDISettings
 
 	[min=0, max=1]
 	Real32 decorrelationProbability = 0.5f;
+
+	Bool quarterResolution = false;
+
+	[min=1, max=16]
+	Uint32 upscaleSamples = 4;
+
+	[min=1, max=8]
+	Real32 upscaleRadius = 3.f;
 };
 
 
