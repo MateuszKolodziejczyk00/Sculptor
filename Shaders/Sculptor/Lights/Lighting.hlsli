@@ -28,11 +28,13 @@ uint ClusterMaskRange(uint mask, uint2 range, uint startIdx)
 	return mask & uint(rangeMask);
 }
 
+
 struct ClusterInfo
 {
 	float2 uv;
 	float  linearDepth;
 };
+
 
 void CalcReflectedLuminance<TLightingAccumulator : ILightingAccumulator>(in ShadedSurface surface, in SurfaceGeometry geometry, in ClusterInfo cluster, in float3 viewDir, inout TLightingAccumulator accumulator)
 {
@@ -53,8 +55,10 @@ void CalcReflectedLuminance<TLightingAccumulator : ILightingAccumulator>(in Shad
 				{
 					const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, geometry.location, geometry.location - directionalLight.direction * 1500.f);
 
+					const DiskLightShape sunShape = { -directionalLight.direction, directionalLight.sunShadingDiskCos, directionalLight.sunShadingDiskSin };
+
 					const float attenuation = fogTransmittance * visibility;
-					const LightingContribution shadingRes = CalcLighting(surface, -directionalLight.direction, viewDir, illuminance) * attenuation;
+					const LightingContribution shadingRes = OpaqueClosure::EvaluateContribution<false, DiskLightShape>(surface, viewDir, sunShape, illuminance) * attenuation;
 					accumulator.Accumulate(shadingRes);
 				}
 			}
@@ -335,7 +339,9 @@ float3 CalcReflectedLuminance_Direct(in ShadedSurface surface, in SurfaceGeometr
 				const float visibility = WSC().SampleShadows(geometry.location, geometry.geoNormal);
 				if (visibility > 0.f)
 				{
-					luminance += CalcLighting(surface, -directionalLight.direction, viewDir, lightIlluminance).sceneLuminance * visibility;
+					const DiskLightShape sunShape = { -directionalLight.direction, directionalLight.sunShadingDiskCos, directionalLight.sunShadingDiskSin };
+					const LightingContribution shadingRes = OpaqueClosure::EvaluateContribution<false, DiskLightShape>(surface, viewDir, sunShape, lightIlluminance) * visibility;
+					luminance += shadingRes.sceneLuminance;
 				}
 			}
 		}

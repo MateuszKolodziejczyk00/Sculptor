@@ -14,32 +14,43 @@ struct ShadedSurface
 	float3 albedo;
 	float3 normal;
 	float  roughness;
-	float clearCoatWeight;
-	float clearCoatRoughness;
+	float  clearCoatWeight;
+	float  clearCoatRoughness;
 };
 
 
-struct ShadingVectors
+struct SurfaceVectors
 {
 	float3 viewDir;
+
+	float NoV;
+
+	__init(in ShadedSurface surface, in float3 inViewDir)
+	{
+		viewDir = inViewDir;
+
+		NoV = clamp(dot(surface.normal, viewDir), 0.0001f, 1.f);
+	}
+};
+
+
+struct LobeVectors
+{
 	float3 lightDir;
 	float3 halfVector;
 
 	float NoL;
-	float NoV;
 	float NoH;
 	float VoH;
 
-	__init(in float3 inViewDir, in float3 inLightDir, in float3 normal)
+	__init(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in float3 inLightDir)
 	{
-		viewDir    = inViewDir;
 		lightDir   = inLightDir;
-		halfVector = normalize(inViewDir + inLightDir);
+		halfVector = normalize(surfaceVectors.viewDir + inLightDir);
 
-		NoL = clamp(dot(normal, lightDir), 0.0001f, 1.f);
-		NoV = clamp(dot(normal, viewDir), 0.0001f, 1.f);
-		NoH = clamp(dot(normal, halfVector), 0.0001f, 1.f);
-		VoH = clamp(dot(viewDir, halfVector), 0.0001f, 1.f);
+		NoL = clamp(dot(surface.normal, lightDir), 0.0001f, 1.f);
+		NoH = clamp(dot(surface.normal, halfVector), 0.0001f, 1.f);
+		VoH = clamp(dot(surfaceVectors.viewDir, halfVector), 0.0001f, 1.f);
 	}
 };
 

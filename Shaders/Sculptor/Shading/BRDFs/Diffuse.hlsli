@@ -28,7 +28,7 @@ namespace eon
 
 interface IDiffuseBRDF
 {
-	static float3 Evaluate(in ShadedSurface surface, in ShadingVectors shadingVectors);
+	static float3 Evaluate(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors);
 
 	static ShadingSample Sample(in float3 normal, in float roughness, in float3 viewDir, in float2 rng);
 
@@ -38,7 +38,7 @@ interface IDiffuseBRDF
 
 struct LambertDiffuseBRDF : IDiffuseBRDF
 {
-	static float3 Evaluate(in ShadedSurface surface, in ShadingVectors shadingVectors)
+	static float3 Evaluate(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors)
 	{
 		return brdf_utils::lambert::Evaluate(surface.albedo);
 	}
@@ -66,11 +66,11 @@ struct LambertDiffuseBRDF : IDiffuseBRDF
 
 struct EONDiffuseBRDF : IDiffuseBRDF
 {
-	static float3 Evaluate(in ShadedSurface surface, in ShadingVectors shadingVectors)
+	static float3 Evaluate(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors)
 	{
 		const float3x3 worldToTangent = WorldToTangentFrame(surface.normal);
-		const float3 wi_local = mul(worldToTangent, shadingVectors.lightDir);
-		const float3 wo_local = mul(worldToTangent, shadingVectors.viewDir);
+		const float3 wi_local = mul(worldToTangent, lobeVectors.lightDir);
+		const float3 wo_local = mul(worldToTangent, surfaceVectors.viewDir);
 
 		if (wi_local.z < brdf_utils::eon::DENOM_TOLERANCE || wo_local.z < brdf_utils::eon::DENOM_TOLERANCE)
 		{

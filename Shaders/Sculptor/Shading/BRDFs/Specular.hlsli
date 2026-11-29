@@ -117,7 +117,7 @@ interface ISpecularBRDF
 {
 	static float3 F(in ShadedSurface surface, in float VoX);
 
-	static float3 Evaluate(in ShadedSurface surface, in ShadingVectors shadingVectors, out float3 fresnel);
+	static float3 Evaluate(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors, out float3 fresnel);
 
 	static ShadingSample Sample(in float3 normal, in float roughness, in float3 viewDir, in float2 rng);
 
@@ -129,7 +129,7 @@ interface IClearCoatBRDF
 {
 	static float3 ComputeThroughput(in ShadedSurface surface, in float NoV, in float NoL);
 
-	static float3 Evaluate(in ShadedSurface surface, in ShadingVectors shadingVectors);
+	static float3 Evaluate(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors);
 
 	static ShadingSample Sample(in float3 normal, in float roughness, in float3 viewDir, in float2 rng);
 
@@ -144,9 +144,9 @@ struct GGXSpecularBRDF<let enableMultiscattering : bool, let enableEnergyConserv
 		return brdf_utils::F_Schlick(surface.f0, VoX);
 	}
 
-	static float3 Evaluate(in ShadedSurface surface, in ShadingVectors shadingVectors, out float3 throughput)
+	static float3 Evaluate(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors, out float3 throughput)
 	{
-		if(shadingVectors.NoL <= 0.f || shadingVectors.NoV <= 0.f)
+		if(lobeVectors.NoL <= 0.f || surfaceVectors.NoV <= 0.f)
 		{
 			throughput = 0.f; // keep diffuse?
 			return 0.0f;
@@ -155,17 +155,17 @@ struct GGXSpecularBRDF<let enableMultiscattering : bool, let enableEnergyConserv
 		const float a  = RoughnessToAlpha(surface.roughness);
 		const float a2 = max(Pow2(a), 1e-7f);
 
-		const float3 f   = F(surface, shadingVectors.VoH);
-		const float  d   = brdf_utils::D_GGX(a2, shadingVectors.NoH);
-		const float  vis = brdf_utils::V_SmithGGXCorrelated(a2, shadingVectors.NoL, shadingVectors.NoV);
+		const float3 f   = F(surface, lobeVectors.VoH);
+		const float  d   = brdf_utils::D_GGX(a2, lobeVectors.NoH);
+		const float  vis = brdf_utils::V_SmithGGXCorrelated(a2, lobeVectors.NoL, surfaceVectors.NoV);
 
 		float3 multiscatteringTerm;
 
 		if (enableMultiscattering)
 		{
 			const float E_avg      = GetAverageEnergy(surface);
-			const float E_incident = GetPreservedEnergy(surface, shadingVectors.NoL);
-			const float E_outgoing = GetPreservedEnergy(surface, shadingVectors.NoV);
+			const float E_incident = GetPreservedEnergy(surface, lobeVectors.NoL);
+			const float E_outgoing = GetPreservedEnergy(surface, surfaceVectors.NoV);
 
 			const float f_ms = (E_incident * E_outgoing) / max(PI * (1.f - E_avg), 1e-4f);
 
@@ -176,7 +176,7 @@ struct GGXSpecularBRDF<let enableMultiscattering : bool, let enableEnergyConserv
 
 			if (enableEnergyConservingThroughput)
 			{
-				throughput = GetEnergyConservingThroughput(surface, shadingVectors);
+				throughput = GetEnergyConservingThroughput(surface, surfaceVectors, lobeVectors);
 			}
 			else
 			{
@@ -221,10 +221,10 @@ struct GGXSpecularBRDF<let enableMultiscattering : bool, let enableEnergyConserv
 		return GLOBALS->MS_GGX_E_LUT.SampleLevel(BindlessSamplers::LinearClampEdge(), float2(NoX, surface.roughness), 0.f);
 	}
 
-	static float GetEnergyConservingThroughput(in float f0, in float roughness, in ShadingVectors shadingVectors)
+	static float GetEnergyConservingThroughput(in float f0, in float roughness, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors)
 	{
-		const float3 uvw0 = float3(shadingVectors.NoV, roughness, f0);
-		const float3 uvw1 = float3(shadingVectors.NoL, roughness, f0);
+		const float3 uvw0 = float3(surfaceVectors.NoV, roughness, f0);
+		const float3 uvw1 = float3(lobeVectors.NoL, roughness, f0);
 
 		const float t0 = GLOBALS->MS_GGX_THROUGHPUT_LUT.SampleLevel(BindlessSamplers::LinearClampEdge(), uvw0, 0.f);
 		const float t1 = GLOBALS->MS_GGX_THROUGHPUT_LUT.SampleLevel(BindlessSamplers::LinearClampEdge(), uvw1, 0.f);
@@ -232,12 +232,12 @@ struct GGXSpecularBRDF<let enableMultiscattering : bool, let enableEnergyConserv
 		return t0 * t1;
 	}
 
-	static float3 GetEnergyConservingThroughput(in ShadedSurface surface, in ShadingVectors shadingVectors)
+	static float3 GetEnergyConservingThroughput(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors)
 	{
 		float3 throughput;
-		throughput.x = GetEnergyConservingThroughput(surface.f0.x, surface.roughness, shadingVectors);
-		throughput.y = GetEnergyConservingThroughput(surface.f0.y, surface.roughness, shadingVectors);
-		throughput.z = GetEnergyConservingThroughput(surface.f0.z, surface.roughness, shadingVectors);
+		throughput.x = GetEnergyConservingThroughput(surface.f0.x, surface.roughness, surfaceVectors, lobeVectors);
+		throughput.y = GetEnergyConservingThroughput(surface.f0.y, surface.roughness, surfaceVectors, lobeVectors);
+		throughput.z = GetEnergyConservingThroughput(surface.f0.z, surface.roughness, surfaceVectors, lobeVectors);
 		return throughput;
 	}
 };
@@ -280,7 +280,7 @@ struct GGXClearCoatBRDF<let energyConservingThroughput : bool> : IClearCoatBRDF
 
 	// Returns the factor that the base BSDF has to be multiplied by to account for the multiple internal
 	// reflections inside the clear coat. Eq. 64 from https://academysoftwarefoundation.github.io/OpenPBR
-	static float3 ComputeDarkeningFactor(in ShadedSurface surface, in ShadingVectors shadingVectors)
+	static float3 ComputeDarkeningFactor(in ShadedSurface surface, in SurfaceVectors surfaceVectors)
 	{
 		const float coatIOR = 1.5f;
 
@@ -288,7 +288,7 @@ struct GGXClearCoatBRDF<let energyConservingThroughput : bool> : IClearCoatBRDF
 		// where the specular reflection off the base rarely generates TIR at the coat boundary
 
 		// Eq. 68 from https://academysoftwarefoundation.github.io/OpenPBR
-		const float baseFresnel   = saturate(Luminance(brdf_utils::F_Schlick(surface.f0, shadingVectors.NoV)));
+		const float baseFresnel   = saturate(Luminance(brdf_utils::F_Schlick(surface.f0, surfaceVectors.NoV)));
 		const float baseRoughness = lerp(1.f, surface.roughness, baseFresnel);
 
 		const float averageFresnel = AverageFresnelApprox(coatIOR);
@@ -303,9 +303,9 @@ struct GGXClearCoatBRDF<let energyConservingThroughput : bool> : IClearCoatBRDF
 		return (1.f - k) / max(1.f - incidenceAlbedo * k, 1e-4f);
 	}
 
-	static float3 Evaluate(in ShadedSurface surface, in ShadingVectors shadingVectors)
+	static float3 Evaluate(in ShadedSurface surface, in SurfaceVectors surfaceVectors, in LobeVectors lobeVectors)
 	{
-		if(shadingVectors.NoL <= 0.f || shadingVectors.NoV <= 0.f)
+		if(lobeVectors.NoL <= 0.f || surfaceVectors.NoV <= 0.f)
 		{
 			return 0.0f;
 		}
@@ -313,9 +313,9 @@ struct GGXClearCoatBRDF<let energyConservingThroughput : bool> : IClearCoatBRDF
 		const float a  = RoughnessToAlpha(surface.clearCoatRoughness);
 		const float a2 = max(Pow2(a), 1e-7f);
 
-		const float3 f   = brdf_utils::F_Schlick(brdf_utils::clearCoatF0, shadingVectors.VoH);
-		const float  d   = brdf_utils::D_GGX(a2, shadingVectors.NoH);
-		const float  vis = brdf_utils::V_SmithGGXCorrelated(a2, shadingVectors.NoL, shadingVectors.NoV);
+		const float3 f   = brdf_utils::F_Schlick(brdf_utils::clearCoatF0, lobeVectors.VoH);
+		const float  d   = brdf_utils::D_GGX(a2, lobeVectors.NoH);
+		const float  vis = brdf_utils::V_SmithGGXCorrelated(a2, lobeVectors.NoL, surfaceVectors.NoV);
 
 		return f * d * vis;
 	}

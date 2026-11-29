@@ -54,13 +54,91 @@ struct BRDFLobes
 };
 
 
+interface ILightShape
+{
+	float3 GetLightDir();
+
+	LobeVectors ComputeSpecularLobeVectors(in ShadedSurface surface, in SurfaceVectors surfaceVectors);
+
+	float ComputeSpecularNormalization(in float alpha);
+};
+
+
+struct PunctualLightShape : ILightShape
+{
+	float3 lightDir;
+
+	float3 GetLightDir()
+	{
+		return lightDir;
+	}
+
+	LobeVectors ComputeSpecularLobeVectors(in ShadedSurface surface, in SurfaceVectors surfaceVectors)
+	{
+		return LobeVectors(surface, surfaceVectors, lightDir);
+	}
+
+	float ComputeSpecularNormalization(in float alpha)
+	{
+		return 1.f;
+	}
+};
+
+
+// Based on "Real Shading in Unreal Engine 4" by Brian Karis, sphere lights representative point and energy normalization
+struct DiskLightShape : ILightShape
+{
+	float3 lightDir;
+	float  diskCos;
+	float  diskSin;
+
+	float3 GetLightDir()
+	{
+		return lightDir;
+	}
+
+	LobeVectors ComputeSpecularLobeVectors(in ShadedSurface surface, in SurfaceVectors surfaceVectors)
+	{
+		const float3 reflectionDir = reflect(-surfaceVectors.viewDir, surface.normal);
+
+		const float LoR = dot(lightDir, reflectionDir);
+
+		float3 specularLightDir = reflectionDir;
+		if (LoR < diskCos)
+		{
+			const float3 centerToRay = reflectionDir - LoR * lightDir;
+			specularLightDir = diskCos * lightDir + diskSin * normalize(centerToRay);
+		}
+
+		return LobeVectors(surface, surfaceVectors, specularLightDir);
+	}
+
+	float ComputeSpecularNormalization(in float alpha)
+	{
+		return Pow2(alpha / saturate(alpha + diskSin / 3.f));
+	}
+};
+
+
 interface IClosure
 {
-	static BRDFLobes Evaluate<let allowDeltaBRDF : bool>(in ShadedSurface surface, in float3 viewDir, in float3 lightDir);
+	static BRDFLobes Evaluate<let allowDeltaBRDF : bool, TLightShape : ILightShape>(in ShadedSurface surface, in float3 viewDir, in TLightShape lightShape);
+
+	static BRDFLobes Evaluate<let allowDeltaBRDF : bool>(in ShadedSurface surface, in float3 viewDir, in float3 lightDir)
+	{
+		const PunctualLightShape lightShape = { lightDir };
+		return Evaluate<allowDeltaBRDF, PunctualLightShape>(surface, viewDir, lightShape);
+	}
 
 	static LightingContribution EvaluateContribution<let allowDeltaBRDF : bool>(in ShadedSurface surface, in float3 viewDir, in float3 lightDir, in float3 peakIlluminance)
 	{
-		const BRDFLobes brdf = Evaluate<allowDeltaBRDF>(surface, viewDir, lightDir);
+		const PunctualLightShape lightShape = { lightDir };
+		return EvaluateContribution<allowDeltaBRDF, PunctualLightShape>(surface, viewDir, lightShape, peakIlluminance);
+	}
+
+	static LightingContribution EvaluateContribution<let allowDeltaBRDF : bool, TLightShape : ILightShape>(in ShadedSurface surface, in float3 viewDir, in TLightShape lightShape, in float3 peakIlluminance)
+	{
+		const BRDFLobes brdf = Evaluate<allowDeltaBRDF, TLightShape>(surface, viewDir, lightShape);
 
 		const float3 sceneLuminance         = (brdf.diffuse + brdf.specular) * peakIlluminance;
 		const float3 eyeAdaptationLuminance = brdf_utils::lambert::Evaluate(1.f) * peakIlluminance;
@@ -82,38 +160,48 @@ struct OpaqueClosure : IClosure
 	static float RoughnessDeltaThreshold = 0.01f;
 	static float RoughnessNoResamplingThreshold = 0.1f;
 
-	static BRDFLobes Evaluate<let allowDeltaBRDF : bool>(in ShadedSurface surface, in float3 viewDir, in float3 lightDir)
+	static float minRoughness = 0.01f;
+
+	static BRDFLobes Evaluate<let allowDeltaBRDF : bool, TLightShape : ILightShape>(in ShadedSurface surface, in float3 viewDir, in TLightShape lightShape)
 	{
-		const ShadingVectors shadingVectors = ShadingVectors(viewDir, lightDir, surface.normal);
+		surface.roughness          = max(surface.roughness, minRoughness);
+		surface.clearCoatRoughness = max(surface.clearCoatRoughness, minRoughness);
+
+		const SurfaceVectors surfaceVectors  = SurfaceVectors(surface, viewDir);
+		const LobeVectors    diffuseVectors  = LobeVectors(surface, surfaceVectors, lightShape.GetLightDir());
+		const LobeVectors    specularVectors = lightShape.ComputeSpecularLobeVectors(surface, surfaceVectors);
 
 		if (allowDeltaBRDF && surface.roughness < RoughnessDeltaThreshold)
 		{
-			const float3 f = brdf_utils::F_Schlick(surface.f0, shadingVectors.VoH);
+			const float3 f = brdf_utils::F_Schlick(surface.f0, specularVectors.VoH);
 
 			BRDFLobes lobes;
 			lobes.specular = f;
-			lobes.diffuse  = DiffuseBRDF::Evaluate(surface, shadingVectors) * (1.f - f) * shadingVectors.NoL;
+			lobes.diffuse  = DiffuseBRDF::Evaluate(surface, surfaceVectors, diffuseVectors) * (1.f - f) * diffuseVectors.NoL;
 			return lobes;
 		}
 		else
 		{
-			const float3 clearCoat = ClearCoatBRDF::Evaluate(surface, shadingVectors) * surface.clearCoatWeight;
+			const float clearCoatNormalization = lightShape.ComputeSpecularNormalization(RoughnessToAlpha(surface.clearCoatRoughness));
+			const float3 clearCoat = ClearCoatBRDF::Evaluate(surface, surfaceVectors, specularVectors) * surface.clearCoatWeight * clearCoatNormalization;
 
-			float3 clearCoatThroughput  = lerp(1.f, ClearCoatBRDF::ComputeThroughput(surface, shadingVectors.NoV, shadingVectors.NoL), surface.clearCoatWeight);
+			float3 clearCoatThroughput  = lerp(1.f, ClearCoatBRDF::ComputeThroughput(surface, surfaceVectors.NoV, specularVectors.NoL), surface.clearCoatWeight);
 
 			if (surface.clearCoatWeight > 0.f)
 			{
-				const float3 darkening = lerp(1.f, ClearCoatBRDF::ComputeDarkeningFactor(surface, shadingVectors), surface.clearCoatWeight);
+				const float3 darkening = lerp(1.f, ClearCoatBRDF::ComputeDarkeningFactor(surface, surfaceVectors), surface.clearCoatWeight);
 				clearCoatThroughput *= darkening;
 			}
 
+			const float specularNormalization = lightShape.ComputeSpecularNormalization(RoughnessToAlpha(surface.roughness));
+
 			float3 specularThroughput;
-			const float3 specular = SpecularBRDF::Evaluate(surface, shadingVectors, OUT specularThroughput) * clearCoatThroughput;
-			const float3 diffuse = DiffuseBRDF::Evaluate(surface, shadingVectors) * specularThroughput * clearCoatThroughput;
+			const float3 specular = SpecularBRDF::Evaluate(surface, surfaceVectors, specularVectors, OUT specularThroughput) * clearCoatThroughput * specularNormalization;
+			const float3 diffuse = DiffuseBRDF::Evaluate(surface, surfaceVectors, diffuseVectors) * specularThroughput * clearCoatThroughput;
 
 			BRDFLobes lobes;
-			lobes.diffuse = diffuse * shadingVectors.NoL;
-			lobes.specular = (specular + clearCoat) * shadingVectors.NoL;
+			lobes.diffuse = diffuse * diffuseVectors.NoL;
+			lobes.specular = (specular + clearCoat) * specularVectors.NoL;
 
 			return lobes;
 		}
@@ -121,6 +209,9 @@ struct OpaqueClosure : IClosure
 
 	static ShadingSample Sample(in ShadedSurface surface, in float3 viewDir, inout RngState rng)
 	{
+		surface.roughness          = max(surface.roughness, minRoughness);
+		surface.clearCoatRoughness = max(surface.clearCoatRoughness, minRoughness);
+
 		float3 direction;
 
 		const float NoV = dot(surface.normal, viewDir);
