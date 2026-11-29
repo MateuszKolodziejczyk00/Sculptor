@@ -231,6 +231,10 @@ void SharcUpdateRTG()
 		hitRes.roughness = max(hitRes.roughness, 0.4f);
 		shadedSurface = hitRes.AsShadedSurface();
 
+		uint coherenceHint = 0u;
+		coherenceHint = (hitRes.hitType == RTGBUFFER_HIT_TYPE_VALID_HIT) ? 1u : 0u;
+		ReorderThread(coherenceHint, 1u);
+
 		if (hitRes.hitType == RTGBUFFER_HIT_TYPE_VALID_HIT)
 		{
 			const bool isLastBounce = (it == (bouncesNum - 1u));
