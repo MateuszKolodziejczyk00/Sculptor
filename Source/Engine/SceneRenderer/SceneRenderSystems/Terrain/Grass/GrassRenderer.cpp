@@ -30,6 +30,8 @@ GrassBlades GenerateGrassBlades(rg::RenderGraphBuilder& graphBuilder, const View
 		const rg::RGBufferViewHandle bladesBuffer    = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Grass Blades Buffer"), sizeof(rdr::HLSLStorage<GrassBladeDef>) * maxBladesNum);
 		const rg::RGBufferViewHandle bladesNumBuffer = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Grass Blades Num Buffer"), sizeof(rdr::HLSLStorage<Uint32>));
 
+		bladesBuffer->SetNonDeterministic();
+
 		return GrassBlades::LOD
 		{
 			.bladeDefs = bladesBuffer,

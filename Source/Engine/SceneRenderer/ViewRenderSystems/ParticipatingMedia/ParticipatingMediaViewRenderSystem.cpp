@@ -5,11 +5,10 @@
 #include "SceneRenderSystems/DDGI/DDGIRenderSystem.h"
 #include "ShaderStructs/ShaderStructs.h"
 #include "RenderScene.h"
-#include "ResourcesManager.h"
+#include "Pipelines/PSOsLibraryTypes.h"
 #include "SceneRenderSystems/Lights/ViewShadingInput.h"
 #include "EngineFrame.h"
 #include "Sequences.h"
-#include "SceneRenderer/Utils/GaussianBlurRenderer.h"
 #include "SceneRenderSystems/Atmosphere/Clouds/VolumetricCloudsTypes.h"
 #include "SceneRenderSystems/Atmosphere/AtmosphereRenderSystem.h"
 
@@ -28,6 +27,8 @@ BEGIN_SHADER_STRUCT(VolumetricFogConstants)
 	SHADER_STRUCT_FIELD(Real32,                            localLightsScatteringWNormalization)
 	SHADER_STRUCT_FIELD(Uint32,                            frameIdx)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         depthTexture)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         hiZTexture)
+	SHADER_STRUCT_FIELD(math::Vector2f,                    hiZResolution)
 END_SHADER_STRUCT();
 
 
@@ -47,12 +48,7 @@ BEGIN_SHADER_STRUCT(TileMinDepthConstants)
 END_SHADER_STRUCT();
 
 
-static rdr::PipelineStateID CompileRenderTileMinDepthPipeline()
-{
-	const rdr::ShaderID shader = rdr::ResourcesManager::CreateShader("Sculptor/RenderStages/VolumetricFog/RenderTileMinDepth.hlsl", sc::ShaderStageCompilationDef(rhi::EShaderStage::Compute, "TileMinDepthCS"));
-
-	return rdr::ResourcesManager::CreateComputePipeline(RENDERER_RESOURCE_NAME("RenderTileMinDepthPipeline"), shader);
-}
+SIMPLE_COMPUTE_PSO(RenderTileMinDepthPSO, "Sculptor/RenderStages/VolumetricFog/RenderTileMinDepth.hlsl", TileMinDepthCS);
 
 
 rg::RGTextureViewHandle RenderTileMinDepth(rg::RenderGraphBuilder& graphBuilder, rg::RGTextureViewHandle depthTexture, math::Vector2u tileSize)
@@ -71,12 +67,10 @@ rg::RGTextureViewHandle RenderTileMinDepth(rg::RenderGraphBuilder& graphBuilder,
 	shaderConstants.depthTexture       = depthTexture;
 	shaderConstants.outMinDepthTexture = minDepthTexture;
 
-	static const rdr::PipelineStateID renderTileMinDepthPipeline = CompileRenderTileMinDepthPipeline();
-
 	const math::Vector2u groupSize = math::Vector2u(16u, 8u); // 8x4 threads, each loads 2x2 quads
 
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Render Tile Min Depth"),
-						  renderTileMinDepthPipeline,
+						  RenderTileMinDepthPSO::pso,
 						  math::Utils::DivideCeil(depthTexture->GetResolution2D(), groupSize),
 						  rg::ShaderParams(shaderConstants));
 
@@ -98,12 +92,8 @@ BEGIN_SHADER_STRUCT(RenderParticipatingMediaParams)
 END_SHADER_STRUCT();
 
 
-static rdr::PipelineStateID CompileRenderParticipatingMediaPipeline()
-{
-	const rdr::ShaderID shader = rdr::ResourcesManager::CreateShader("Sculptor/RenderStages/VolumetricFog/RenderParticipatingMedia.hlsl", sc::ShaderStageCompilationDef(rhi::EShaderStage::Compute, "ParticipatingMediaCS"));
+SIMPLE_COMPUTE_PSO(RenderParticipatingMediaPSO, "Sculptor/RenderStages/VolumetricFog/RenderParticipatingMedia.hlsl", ParticipatingMediaCS);
 
-	return rdr::ResourcesManager::CreateComputePipeline(RENDERER_RESOURCE_NAME("RenderParticipatingMediaPipeline"), shader);
-}
 
 static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const ViewRenderingSpec& viewSpec, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
 {
@@ -120,10 +110,8 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 
 	const math::Vector3u dispatchSize = math::Utils::DivideCeil(fogParams.volumetricFogResolution, math::Vector3u(4u, 4u, 4u));
 
-	static const rdr::PipelineStateID renderParticipatingMediaPipeline = CompileRenderParticipatingMediaPipeline();
-
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Render Participating Media"),
-						  renderParticipatingMediaPipeline,
+						  RenderParticipatingMediaPSO::pso,
 						  dispatchSize,
 						  rg::ShaderParams(pariticipatingMediaParams, fogRenderingParams.volumetricFogData));
 }
@@ -144,12 +132,8 @@ BEGIN_SHADER_STRUCT(VolumetricFogShadowTermConstants)
 END_SHADER_STRUCT();
 
 
-static rdr::PipelineStateID CompileComputeDirectionalLightShadowTermPipeline()
-{
-	const rdr::ShaderID shader = rdr::ResourcesManager::CreateShader("Sculptor/RenderStages/VolumetricFog/ComputeDirectionalLightShadowTerm.hlsl", sc::ShaderStageCompilationDef(rhi::EShaderStage::Compute, "ComputeDirectionalLightShadowTermCS"));
+SIMPLE_COMPUTE_PSO(DirectionalLightShadowTermPSO, "Sculptor/RenderStages/VolumetricFog/ComputeDirectionalLightShadowTerm.hlsl", ComputeDirectionalLightShadowTermCS);
 
-	return rdr::ResourcesManager::CreateComputePipeline(RENDERER_RESOURCE_NAME("DirectionalLightShadowTermPipeline"), shader);
-}
 
 static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const ViewRenderingSpec& viewSpec, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
 {
@@ -179,10 +163,8 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 
 	const math::Vector3u dispatchSize = math::Utils::DivideCeil(fogParams.volumetricFogResolution, math::Vector3u(4u, 4u, 4u));
 
-	static const rdr::PipelineStateID pipline = CompileComputeDirectionalLightShadowTermPipeline();
-
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Compute Directional Light Shadow Term"),
-						  pipline,
+						  DirectionalLightShadowTermPSO::pso,
 						  dispatchSize,
 						  rg::ShaderParams(shadowTermConstants, fogRenderingParams.volumetricFogData));
 }
@@ -201,12 +183,7 @@ BEGIN_SHADER_STRUCT(IndirectInScatteringConstants)
 END_SHADER_STRUCT();
 
 
-static rdr::PipelineStateID CompileComputeIndirectInScatteringPipeline()
-{
-	const rdr::ShaderID shader = rdr::ResourcesManager::CreateShader("Sculptor/RenderStages/VolumetricFog/ComputeIndirectInScattering.hlsl", sc::ShaderStageCompilationDef(rhi::EShaderStage::Compute, "ComputeIndirectInScatteringCS"));
-
-	return rdr::ResourcesManager::CreateComputePipeline(RENDERER_RESOURCE_NAME("IndirectInScatteringPipeline"), shader);
-}
+SIMPLE_COMPUTE_PSO(IndirectInScatteringPSO, "Sculptor/RenderStages/VolumetricFog/ComputeIndirectInScattering.hlsl", ComputeIndirectInScatteringCS);
 
 
 static Bool Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const ViewRenderingSpec& viewSpec, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
@@ -230,10 +207,8 @@ static Bool Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 
 	const math::Vector3u dispatchSize = math::Utils::DivideCeil(indirectInScatteringRes, math::Vector3u(4u, 4u, 4u));
 
-	static const rdr::PipelineStateID computeInScatteringPipeline = CompileComputeIndirectInScatteringPipeline();
-
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Compute Indirect In-Scattering"),
-						  computeInScatteringPipeline,
+						  IndirectInScatteringPSO::pso,
 						  dispatchSize,
 						  rg::ShaderParams(indirectInScatteringConstants,
 												 fogRenderingParams.volumetricFogData,
@@ -253,17 +228,11 @@ BEGIN_SHADER_STRUCT(VolumetricFogInScatteringParams)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<Real32>,         directionalLightShadowTerm)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>, inScatteringTexture)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector3f>, indirectInScatteringTexture)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         hiZTexture)
-	SHADER_STRUCT_FIELD(math::Vector2f,                    hiZResolution)
 END_SHADER_STRUCT();
 
 
-static rdr::PipelineStateID CompileComputeInScatteringPipeline()
-{
-	const rdr::ShaderID shader = rdr::ResourcesManager::CreateShader("Sculptor/RenderStages/VolumetricFog/ComputeInScattering.hlsl", sc::ShaderStageCompilationDef(rhi::EShaderStage::Compute, "ComputeInScatteringCS"));
+SIMPLE_COMPUTE_PSO(InScatteringPSO, "Sculptor/RenderStages/VolumetricFog/ComputeInScattering.hlsl", ComputeInScatteringCS);
 
-	return rdr::ResourcesManager::CreateComputePipeline(RENDERER_RESOURCE_NAME("InScatteringPipeline"), shader);
-}
 
 static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const ViewRenderingSpec& viewSpec, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
 {
@@ -282,15 +251,11 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 	inScatteringParams.directionalLightShadowTerm            = fogParams.directionalLightShadowTerm;
 	inScatteringParams.inScatteringTexture                   = fogParams.inScatteringTextureView;
 	inScatteringParams.indirectInScatteringTexture           = fogParams.indirectInScatteringTextureView;
-	inScatteringParams.hiZTexture                            = viewSpec.GetShadingViewContext().hiZ;
-	inScatteringParams.hiZResolution                         = viewSpec.GetShadingViewContext().hiZ->GetResolution2D().cast<Real32>();
 
 	const math::Vector3u dispatchSize = math::Utils::DivideCeil(fogParams.volumetricFogResolution, math::Vector3u(4u, 4u, 4u));
 
-	static const rdr::PipelineStateID computeInScatteringPipeline = CompileComputeInScatteringPipeline();
-
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Compute In-Scattering"),
-						  computeInScatteringPipeline,
+						  InScatteringPSO::pso,
 						  dispatchSize,
 						  rg::ShaderParams(inScatteringParams, fogRenderingParams.volumetricFogData, shadingParams.viewShadingParams));
 }
@@ -303,36 +268,101 @@ namespace integrate_in_scattering
 BEGIN_SHADER_STRUCT(IntegrateInScatteringConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector4f>, inScatteringTexture)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>, integratedInScatteringTexture)
+	SHADER_STRUCT_FIELD(Uint32,                            filterKernelSize)
 END_SHADER_STRUCT();
 
 
-static rdr::PipelineStateID CompileIntegrateInScatteringPipeline()
-{
-	const rdr::ShaderID shader = rdr::ResourcesManager::CreateShader("Sculptor/RenderStages/VolumetricFog/IntegrateInScattering.hlsl", sc::ShaderStageCompilationDef(rhi::EShaderStage::Compute, "IntegrateInScatteringCS"));
+SIMPLE_COMPUTE_PSO(IntegrateInScatteringPSO, "Sculptor/RenderStages/VolumetricFog/IntegrateInScattering.hlsl", IntegrateInScatteringCS);
 
-	return rdr::ResourcesManager::CreateComputePipeline(RENDERER_RESOURCE_NAME("IntegrateInScatteringPipeline"), shader);
-}
 
-static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const ViewRenderingSpec& viewSpec, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
+static void Render(rg::RenderGraphBuilder& graphBuilder, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams, Uint32 filterKernelSize)
 {
 	SPT_PROFILER_FUNCTION();
 
 	IntegrateInScatteringConstants integrateInScatteringParams;
 	integrateInScatteringParams.inScatteringTexture           = fogParams.inScatteringTextureView;
 	integrateInScatteringParams.integratedInScatteringTexture = fogParams.integratedInScatteringTextureView;
+	integrateInScatteringParams.filterKernelSize              = filterKernelSize;
 
 	const math::Vector3u dispatchElements = math::Vector3u(fogParams.volumetricFogResolution.x(), fogParams.volumetricFogResolution.y(), 1u);
 	const math::Vector3u dispatchSize = math::Utils::DivideCeil(dispatchElements, math::Vector3u(8u, 8u, 1u));
 
-	static const rdr::PipelineStateID computeInScatteringPipeline = CompileIntegrateInScatteringPipeline();
-
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Integrate In-Scattering"),
-						  computeInScatteringPipeline,
+						  IntegrateInScatteringPSO::pso,
 						  dispatchSize,
 						  rg::ShaderParams(integrateInScatteringParams, fogRenderingParams.volumetricFogData));
 }
 
 } // integrate_in_scattering
+
+namespace filter_in_scattering
+{
+
+static constexpr Uint32 maxKernelSize  = 10u; // Max of VolumetricFogSettings::blurKernelSize
+static constexpr Uint32 slicesPerGroup = 2u;
+
+
+BEGIN_SHADER_STRUCT(FilterInScatteringConstants)
+	SHADER_STRUCT_FIELD(SPT_SINGLE_ARG(lib::StaticArray<Real32, maxKernelSize + 1u>), weights)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector4f>,                            inputTexture)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>,                            outputTexture)
+END_SHADER_STRUCT();
+
+
+BEGIN_SHADER_STRUCT(FilterInScatteringPermutation)
+	SHADER_STRUCT_FIELD(Uint32,         KERNEL_SIZE)
+	SHADER_STRUCT_FIELD(Bool,           TONEMAPPED)
+	SHADER_STRUCT_FIELD_DEFAULT(Uint32, SLICES_PER_GROUP, slicesPerGroup)
+END_SHADER_STRUCT();
+
+
+COMPUTE_PSO(FilterInScatteringPSO)
+{
+	COMPUTE_SHADER("Sculptor/RenderStages/VolumetricFog/FilterIntegratedInScattering.hlsl", FilterIntegratedInScatteringCS);
+
+	PERMUTATION_DOMAIN(FilterInScatteringPermutation);
+
+	static void PrecachePSOs(rdr::PSOCompilerInterface& compiler, const rdr::PSOPrecacheParams& params)
+	{
+		const VolumetricFogSettings defaultSettings;
+		CompilePermutation(compiler, FilterInScatteringPermutation{ .KERNEL_SIZE = defaultSettings.blurKernelSize, .TONEMAPPED = defaultSettings.blurTonemapped });
+	}
+};
+
+static rg::RGTextureViewHandle Render(rg::RenderGraphBuilder& graphBuilder, const VolumetricFogSettings& fogSettings, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
+{
+	SPT_PROFILER_FUNCTION();
+
+	SPT_CHECK(fogSettings.blurKernelSize <= maxKernelSize);
+	SPT_CHECK(fogParams.volumetricFogResolution.z() % slicesPerGroup == 0u);
+
+	const rg::RGTextureViewHandle filteredTexture = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Filtered Integrated In-Scattering Texture"),
+																				   rg::TextureDef(fogParams.volumetricFogResolution, fogParams.integratedInScatteringTextureView->GetFormat()));
+
+	FilterInScatteringConstants shaderConstants;
+	shaderConstants.inputTexture      = fogParams.integratedInScatteringTextureView;
+	shaderConstants.outputTexture     = filteredTexture;
+
+	Real32 weightsSum = 0.f;
+	for (Uint32 offset = 0u; offset <= fogSettings.blurKernelSize; ++offset)
+	{
+		shaderConstants.weights[offset] = std::exp(-0.5f * static_cast<Real32>(offset * offset) / (fogSettings.blurSigma * fogSettings.blurSigma));
+		weightsSum += offset == 0u ? shaderConstants.weights[offset] : 2.f * shaderConstants.weights[offset];
+	}
+	for (Uint32 offset = 0u; offset <= fogSettings.blurKernelSize; ++offset)
+	{
+		shaderConstants.weights[offset] /= weightsSum;
+	}
+
+	graphBuilder.Dispatch(RG_DEBUG_NAME("Filter Integrated In-Scattering"),
+						  FilterInScatteringPSO::GetPermutation(FilterInScatteringPermutation{ .KERNEL_SIZE = fogSettings.blurKernelSize, .TONEMAPPED = fogSettings.blurTonemapped }),
+						  math::Utils::DivideCeil(fogParams.volumetricFogResolution, math::Vector3u(8u, 8u, slicesPerGroup)),
+						  rg::ShaderParams(shaderConstants, fogRenderingParams.volumetricFogData));
+
+	return filteredTexture;
+}
+
+} // filter_in_scattering
 
 ParticipatingMediaViewRenderSystem::ParticipatingMediaViewRenderSystem(RenderView& inRenderView)
 	: Super(inRenderView)
@@ -437,6 +467,8 @@ void ParticipatingMediaViewRenderSystem::RenderParticipatingMedia(rg::RenderGrap
 	fogConstants.localLightsScatteringMaxDepth       = volumetricFogLocalLightsZRes;
 	fogConstants.localLightsScatteringWNormalization = volumetricFogZRes / static_cast<Real32>(volumetricFogLocalLightsZRes);
 	fogConstants.depthTexture                        = tile_min_depth::RenderTileMinDepth(graphBuilder, depthTexture, volumetricTileRes);
+	fogConstants.hiZTexture                          = viewSpec.GetShadingViewContext().hiZ;
+	fogConstants.hiZResolution                       = viewSpec.GetShadingViewContext().hiZ->GetResolution2D().cast<Real32>();
 
 	const rg::RGTextureViewHandle dirLightShadowTerm = graphBuilder.AcquireExternalTextureView(m_directionalLightShadowTerm.GetCurrent());
 
@@ -460,7 +492,7 @@ void ParticipatingMediaViewRenderSystem::RenderParticipatingMedia(rg::RenderGrap
 
 	in_scattering::Render(graphBuilder, rendererInterface, renderScene, viewSpec, m_volumetricFogParams, fogRenderingParams);
 
-	integrate_in_scattering::Render(graphBuilder, rendererInterface, renderScene, viewSpec, m_volumetricFogParams, fogRenderingParams);
+	integrate_in_scattering::Render(graphBuilder, m_volumetricFogParams, fogRenderingParams, fogSettings.enableBlur ? fogSettings.blurKernelSize : 0u);
 
 	{
 		RenderViewEntryDelegates::RenderAerialPerspectiveData apData;
@@ -473,15 +505,7 @@ void ParticipatingMediaViewRenderSystem::RenderParticipatingMedia(rg::RenderGrap
 
 	if (fogSettings.enableBlur)
 	{
-		gaussian_blur_renderer::GaussianBlur2DParams gaussianBlurParams;
-		gaussianBlurParams.horizontalPass      = gaussian_blur_renderer::BlurPassParams{ fogSettings.blurKernelSize, fogSettings.blurSigma };
-		gaussianBlurParams.verticalPass        = gaussian_blur_renderer::BlurPassParams{ fogSettings.blurKernelSize, fogSettings.blurSigma };
-		gaussianBlurParams.useTonemappedValues = fogSettings.blurTonemapped;
-
-		m_volumetricFogParams.integratedInScatteringTextureView = gaussian_blur_renderer::ApplyGaussianBlur2D(graphBuilder,
-																											  RG_DEBUG_NAME("Integrated Fog Blur"),
-																											  m_volumetricFogParams.integratedInScatteringTextureView,
-																											  gaussianBlurParams);
+		m_volumetricFogParams.integratedInScatteringTextureView = filter_in_scattering::Render(graphBuilder, fogSettings, m_volumetricFogParams, fogRenderingParams);
 	}
 }
 

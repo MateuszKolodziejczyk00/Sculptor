@@ -1,0 +1,28 @@
+include "Bindless/BindlessTypes.h";
+
+namespace spt::gfx
+{
+
+[Gen=ShaderStructGen]
+struct GlobalShaderResources
+{
+	[transient, meta=(hidden, Path="Textures/Bluenoise256.png")]
+	gfx::ConstSRVTexture2D<Real32> blueNoise256;
+
+	[transient, meta=(hidden, Path="Textures/GGX_EAvg_LUT.dds")]
+	gfx::ConstSRVTexture2D<Real32> MS_GGX_E_avg_LUT;
+
+	[transient, meta=(hidden, Path="Textures/GGX_E_LUT.dds")]
+	gfx::ConstSRVTexture2D<Real32> MS_GGX_E_LUT;
+
+	[transient, meta=(hidden, Path="Textures/GGX_Throughput_LUT.dds")]
+	gfx::ConstSRVTexture3D<Real32> MS_GGX_THROUGHPUT_LUT;
+
+	[transient, meta=(hidden, Path="Textures/GGX_Coat_Throughput_LUT.dds")]
+	gfx::ConstSRVTexture2D<Real32> MS_COAT_GGX_THROUGHPUT_LUT;
+
+	[transient, meta=(hidden, Path="Textures/BRDFIntegrationLUT.dds")]
+	gfx::ConstSRVTexture2D<math::Vector2f> brdfIntegrationLUT;
+};
+
+} // spt::gfx

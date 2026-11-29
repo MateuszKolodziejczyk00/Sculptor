@@ -5,7 +5,7 @@ namespace spt::rsc
 struct HeightFogSettings
 {
 	[test=0.f]
-	Real32 globalDensity = 0.005f;
+	Real32 globalDensity = 0.1f;
 
 	[min=0, max=10]
 	Real32 extinction = 0.3f;
@@ -14,7 +14,7 @@ struct HeightFogSettings
 	math::Vector3f albedo = math::Vector3f(1.f, 1.f, 1.f);
 
 	[min=0, max=10]
-	Real32 heightFalloff = 0.0042f;
+	Real32 heightFalloff = 0.1f;
 
 	[min=0, max=1]
 	Real32 heightAbsorption = 1.f;
@@ -134,13 +134,13 @@ struct DDGISettings
 [Gen=ShaderStructGen]
 struct RenderSceneSettings
 {
-	HeightFogSettings    fog;
-	CloudsSettings       clouds;
-	LightingSettings     lighting;
+	HeightFogSettings        fog;
+	CloudsSettings           clouds;
+	LightingSettings         lighting;
 	LocalShadowsSettings     localShadows;
 	WorldShadowCacheSettings wsc;
 	TerrainSettings          terrain;
-	DDGISettings         ddgi;
+	DDGISettings             ddgi;
 };
 
 } // spt::rsc

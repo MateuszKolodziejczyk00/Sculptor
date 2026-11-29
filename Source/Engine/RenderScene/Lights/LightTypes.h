@@ -22,6 +22,8 @@ BEGIN_SHADER_STRUCT(DirectionalLightGPUData)
 	SHADER_STRUCT_FIELD(math::Vector3f, illuminance) // Lux
 	SHADER_STRUCT_FIELD(Real32,         sunDiskEC)
 	SHADER_STRUCT_FIELD(math::Vector3f, direction)
+	SHADER_STRUCT_FIELD(Real32,         sunShadingDiskCos)
+	SHADER_STRUCT_FIELD(Real32,         sunShadingDiskSin)
 	SHADER_STRUCT_FIELD(Real32,         sunDiskMinCosAngle)
 	SHADER_STRUCT_FIELD(math::Vector3f, outerSpaceIlluminance) // Lux
 	SHADER_STRUCT_FIELD(Uint32,         firstShadowCascadeIdx)
@@ -127,6 +129,8 @@ public:
 		gpuData.illuminance           = illuminance.illuminance;
 		gpuData.outerSpaceIlluminance = illuminance.outerSpaceIlluminance;
 		gpuData.direction             = lightData.direction;
+		gpuData.sunShadingDiskCos     = std::cos(lightData.lightConeAngle);
+		gpuData.sunShadingDiskSin     = std::sin(lightData.lightConeAngle);
 		gpuData.sunDiskEC             = lightData.sunDiskEC;
 		gpuData.sunDiskMinCosAngle    = lightData.lightConeAngle * lightData.sunDiskAngleMultiplier;
 		return gpuData;

@@ -58,7 +58,7 @@ void ComputeInScatteringCS(CS_INPUT input)
 		// Local lights in-scattering is visible only through composite, which samples integrated fog at the surface depth with tricubic filter (2 froxels footprint),
 		// so froxels behind the furthest surface of that footprint can be skipped. One more froxel of margin covers depth shift in ComputeFogGridSampleUVW
 		const float4 footprintUV = float4(float2(input.globalID.xy) - 2.f, float2(input.globalID.xy) + 3.f) * PARAMS_RENDER_VOLUMETRIC_FOG->fogGridInvRes.xyxy;
-		const float footprintFurthestDepth = SampleHiZFurthestDepth(CONSTS->hiZTexture, BindlessSamplers::LinearMinClampEdge(), CONSTS->hiZResolution, footprintUV);
+		const float footprintFurthestDepth = SampleHiZFurthestDepth(PARAMS_RENDER_VOLUMETRIC_FOG->hiZTexture, BindlessSamplers::LinearMinClampEdge(), PARAMS_RENDER_VOLUMETRIC_FOG->hiZResolution, footprintUV);
 		const float footprintFurthestW = footprintFurthestDepth > 0.f ? saturate(ComputeFogFroxelUVW(0.f, ComputeLinearDepth(footprintFurthestDepth, VIEW->sceneView), fogNearPlane, fogFarPlane).z) : 1.f;
 		const uint lastVisibleFroxelZ = uint(footprintFurthestW * PARAMS_RENDER_VOLUMETRIC_FOG->fogGridRes.z) + 3u;
 

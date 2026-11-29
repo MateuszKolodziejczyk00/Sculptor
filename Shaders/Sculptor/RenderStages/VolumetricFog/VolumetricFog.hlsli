@@ -2,6 +2,7 @@
 #define VOLUMETRIC_FOG_HLSLI
 
 #include "Utils/SceneViewUtils.hlsli"
+#include "Utils/Culling.hlsli"
 
 [[shader_struct(HeightFogParams)]]
 
@@ -160,6 +161,27 @@ float3 ComputeFogGridSampleUVW(in VolumetricFogConstants fogConstants, in SceneV
 	}
 
 	return fogFroxelUVW;
+}
+
+// SampleTricubic in CompositeLighting reads up to 2 froxels away from the sampled location (in froxel units, converted to screen UV before sampling HiZ)
+#define FOG_COMPOSITE_FOOTPRINT_RADIUS 2
+
+
+uint ComputeCompositeMaxFroxelZ(in VolumetricFogConstants fogConstants, in SceneViewData sceneView, in int2 froxelsBegin, in int2 froxelsEnd)
+{
+	const float4 footprintUV = float4(froxelsBegin - FOG_COMPOSITE_FOOTPRINT_RADIUS, froxelsEnd + FOG_COMPOSITE_FOOTPRINT_RADIUS) * fogConstants.fogGridInvRes.xyxy;
+	const float furthestDepth = SampleHiZFurthestDepth(fogConstants.hiZTexture, BindlessSamplers::LinearMinClampEdge(), fogConstants.hiZResolution, footprintUV);
+
+	const uint maxZ = fogConstants.fogGridRes.z - 1u;
+
+	if (furthestDepth == 0.f)
+	{
+		return maxZ;
+	}
+
+	const float w = ComputeFogFroxelUVW(0.f, ComputeLinearDepth(furthestDepth, sceneView), fogConstants.fogNearPlane, fogConstants.fogFarPlane).z;
+
+	return min(uint(max(w * fogConstants.fogGridRes.z - 0.5f, 0.f)) + 1u, maxZ);
 }
 
 #endif // PARAM_VolumetricFogConstants

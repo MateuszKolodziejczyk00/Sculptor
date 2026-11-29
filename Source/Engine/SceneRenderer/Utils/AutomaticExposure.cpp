@@ -19,7 +19,7 @@ namespace automatic_exposure
 namespace luminance_histogram_internal
 {
 
-BEGIN_SHADER_STRUCT(ExposureSettings)
+BEGIN_SHADER_STRUCT(AutoExposureParams)
 	SHADER_STRUCT_FIELD(math::Vector2u, textureSize)
 	SHADER_STRUCT_FIELD(math::Vector2f, inputPixelSize)
 	SHADER_STRUCT_FIELD(Real32, deltaTime)
@@ -37,7 +37,7 @@ END_SHADER_STRUCT();
 
 BEGIN_SHADER_STRUCT(LuminanceHistogramConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, linearColorTexture)
-	SHADER_STRUCT_FIELD(rdr::GPUPtr<ExposureSettings>,     exposureSettings)
+	SHADER_STRUCT_FIELD(rdr::GPUPtr<AutoExposureParams>,   exposureSettings)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,        luminanceHistogram)
 END_SHADER_STRUCT();
 
@@ -45,7 +45,7 @@ END_SHADER_STRUCT();
 SIMPLE_COMPUTE_PSO(ComputeLuminanceHistogramPSO, "Sculptor/PostProcessing/CreateLuminanceHistogram.hlsl", LuminanceHistogramCS);
 
 
-static rg::RGBufferViewHandle CreateLuminanceHistogram(rg::RenderGraphBuilder& graphBuilder, ViewRenderingSpec& viewSpec, const rdr::GPUPtr<ExposureSettings>& exposureSettings, rg::RGTextureViewHandle linearColorTexture)
+static rg::RGBufferViewHandle CreateLuminanceHistogram(rg::RenderGraphBuilder& graphBuilder, ViewRenderingSpec& viewSpec, const rdr::GPUPtr<AutoExposureParams>& exposureSettings, rg::RGTextureViewHandle linearColorTexture)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -104,7 +104,7 @@ COMPUTE_PSO(ComputeAdaptedLuminancePSO)
 
 
 BEGIN_SHADER_STRUCT(ComputeAdaptedLuminanceConstants)
-	SHADER_STRUCT_FIELD(rdr::GPUPtr<ExposureSettings>,        exposureSettings)
+	SHADER_STRUCT_FIELD(rdr::GPUPtr<AutoExposureParams>,      exposureSettings)
 	SHADER_STRUCT_FIELD(gfx::TypedBuffer<Uint32>,             luminanceHistogram)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Real32>,           adaptedLuminance)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<ViewExposureData>, viewExposureData)
@@ -113,7 +113,7 @@ BEGIN_SHADER_STRUCT(ComputeAdaptedLuminanceConstants)
 END_SHADER_STRUCT();
 
 
-static rg::RGBufferViewHandle ComputeAdaptedLuminance(rg::RenderGraphBuilder& graphBuilder, ViewRenderingSpec& viewSpec, const rdr::GPUPtr<ExposureSettings>& exposureSettings, rg::RGTextureViewHandle inputTexture, rg::RGBufferViewHandle viewExposureData)
+static rg::RGBufferViewHandle ComputeAdaptedLuminance(rg::RenderGraphBuilder& graphBuilder, ViewRenderingSpec& viewSpec, const rdr::GPUPtr<AutoExposureParams>& exposureSettings, rg::RGTextureViewHandle inputTexture, rg::RGBufferViewHandle viewExposureData)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -200,7 +200,7 @@ std::optional<LocalExposureOutputs> RenderAutoExposure(rg::RenderGraphBuilder& g
 
 	const rsc::RenderViewSettings& settings = viewSpec.GetSettings();
 
-	luminance_histogram_internal::ExposureSettings exposureSettings;
+	luminance_histogram_internal::AutoExposureParams exposureSettings;
 	exposureSettings.textureSize                    = textureSize;
 	exposureSettings.inputPixelSize                 = textureSize.cast<Real32>().cwiseInverse();
 	exposureSettings.deltaTime                      = renderScene.GetCurrentFrameRef().GetDeltaTime();
@@ -213,7 +213,7 @@ std::optional<LocalExposureOutputs> RenderAutoExposure(rg::RenderGraphBuilder& g
 	exposureSettings.rejectedBrightPixelsPercentage = settings.exposure.rejectedBrightPixels;
 	exposureSettings.ec0                            = settings.exposure.evCompensation0;
 	exposureSettings.ec1                            = settings.exposure.evCompensation1;
-	const rdr::GPUPtr<luminance_histogram_internal::ExposureSettings> exposureSettingsGPU = graphBuilder.CreateGPUData(exposureSettings);
+	const rdr::GPUPtr<luminance_histogram_internal::AutoExposureParams> exposureSettingsGPU = graphBuilder.CreateGPUData(exposureSettings);
 
 	luminance_histogram_internal::ComputeAdaptedLuminance(graphBuilder, viewSpec, exposureSettingsGPU, inputs.linearColor, inputs.viewExposureData);
 
