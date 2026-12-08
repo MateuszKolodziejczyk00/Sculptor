@@ -20,5 +20,19 @@ void PresampleEmissivesCS(CS_INPUT input)
 
 	RngState rngState = RngState::Create(uint2(sampleIdx, 0u), SCENE->gpuScene.frameIdx + 3917u);
 
-	CONSTS->rwPresampledEmissives.Store(sampleIdx, GenerateEmissiveSample(rngState, CONSTS->emissivesSampler));
+	const EmissivesSampler sampler = CONSTS->emissivesSampler;
+
+	const uint elementIdx   = min(uint(rngState.Next() * sampler.emissivesNum), sampler.emissivesNum - 1u);
+	const uint trianglesNum = sampler.emissives.Load(elementIdx).submeshPtr.Load().indicesNum / 3u;
+	const uint triangleIdx  = min(uint(rngState.Next() * trianglesNum), trianglesNum - 1u);
+
+	const EmissiveSample sample = GenerateEmissiveSampleOnTriangle(rngState, sampler, elementIdx, triangleIdx);
+
+	PackedEmissiveSample packedSample;
+	packedSample.location        = sample.location;
+	packedSample.packedLuminance = EncodeRGBToLogLuv(sample.luminance);
+	packedSample.normal          = OctahedronEncodeNormal(sample.normal);
+	packedSample.pdf_A           = sample.pdf_A / (sampler.emissivesNum * trianglesNum);
+
+	CONSTS->rwPresampledEmissives.Store(sampleIdx, packedSample);
 }

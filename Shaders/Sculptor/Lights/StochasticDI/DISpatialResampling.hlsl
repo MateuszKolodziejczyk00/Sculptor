@@ -18,7 +18,8 @@
 [shader("raygeneration")]
 void DISpatialResamplingRTG()
 {
-	const uint2 coords = DispatchRaysIndex().xy;
+	const uint2 reservoirCoords = DispatchRaysIndex().xy;
+	const uint2 coords          = GetDIReservoirSourcePixel(reservoirCoords, SCENE->gpuScene.frameIdx, CONSTS->gBuffer.resolution);
 
 	const GBufferInterface gBuffer = GBufferInterface(CONSTS->gBuffer);
 
@@ -28,15 +29,17 @@ void DISpatialResamplingRTG()
 
 	DIReservoir reservoir = DIReservoir::Create();
 
-	const uint reservoirIdx = GetScreenReservoirIdx(coords, CONSTS->reservoirsResolution);
+	const uint reservoirIdx = GetScreenReservoirIdx(reservoirCoords, CONSTS->reservoirsResolution);
 
 	// Emissive lighting of these pixels is handled by RT GI
 	if (surface.roughness < RTClosure::RoughnessNoResamplingThreshold)
 	{
 		CONSTS->outReservoirs.Store(reservoirIdx, PackDIReservoir(reservoir));
+#if !QUARTER_RESOLUTION
 		CONSTS->rwSpecularHitDist.Store(coords, 0.f);
 		CONSTS->rwDiffuse.Store(coords, 0.f);
 		CONSTS->rwLightDirection.Store(coords, 0.f);
+#endif // !QUARTER_RESOLUTION
 		return;
 	}
 
@@ -53,11 +56,17 @@ void DISpatialResamplingRTG()
 		reservoir.Update(0.f, initialReservoir, p_hat);
 		reservoir.age = initialReservoir.age;
 	}
+	else
+	{
+		reservoir.M = 1u;
+	}
 
 	RngState rngState = RngState::Create(coords, SCENE->gpuScene.frameIdx + 7u);
 
 	const int range       = CONSTS->spatialResamplingRange;
 	const uint samplesNum = CONSTS->spatialSamplesNum;
+
+	const int2 reservoirsGridRes = DispatchRaysDimensions().xy;
 
 	for (uint i = 0u; i < samplesNum; ++i)
 	{
@@ -67,19 +76,19 @@ void DISpatialResamplingRTG()
 		const int2 offset = (float2(rngState.Next(), rngState.Next()) * 2.f - 1.f) * range;
 #endif
 
-		int2 sampleCoords = abs(int2(coords) + offset);
-		if (sampleCoords.x >= CONSTS->gBuffer.resolution.x)
+		int2 sampleCoords = abs(int2(reservoirCoords) + offset);
+		if (sampleCoords.x >= reservoirsGridRes.x)
 		{
-			sampleCoords.x = 2 * (CONSTS->gBuffer.resolution.x - 1) - sampleCoords.x;
+			sampleCoords.x = 2 * (reservoirsGridRes.x - 1) - sampleCoords.x;
 		}
-		if (sampleCoords.y >= CONSTS->gBuffer.resolution.y)
+		if (sampleCoords.y >= reservoirsGridRes.y)
 		{
-			sampleCoords.y = 2 * (CONSTS->gBuffer.resolution.y - 1) - sampleCoords.y;
+			sampleCoords.y = 2 * (reservoirsGridRes.y - 1) - sampleCoords.y;
 		}
 
 #if ENABLE_SURFACE_CHECK
-		const SurfaceInfo sampleSurface = gBuffer.GetSurfaceInfo(sampleCoords);
-		if (!CanResampleSurface(surface, sampleSurface.location, sampleSurface.normal))
+		const uint2 samplePixel = GetDIReservoirSourcePixel(sampleCoords, SCENE->gpuScene.frameIdx, CONSTS->gBuffer.resolution);
+		if (!CanResampleSurface(surface, gBuffer.GetWorldLocation(samplePixel), gBuffer.GetWorldNormal(samplePixel)))
 		{
 			continue;
 		}
@@ -88,8 +97,10 @@ void DISpatialResamplingRTG()
 		const uint sampleReservoirIdx = GetScreenReservoirIdx(sampleCoords, CONSTS->reservoirsResolution);
 		const DIReservoir sampleReservoir = UnpackDIReservoir(CONSTS->inReservoirs.Load(sampleReservoirIdx));
 
+		// Empty reservoirs are candidates without a sample. Skipping them would renormalize over the remaining ones and spread their light into regions that have none
 		if (!sampleReservoir.IsValid())
 		{
+			reservoir.M += 1u;
 			continue;
 		}
 
@@ -100,7 +111,7 @@ void DISpatialResamplingRTG()
 
 	reservoir.Normalize();
 
-	// Update visibility
+	if (reservoir.IsValid())
 	{
 		const float ssLenght = CONSTS->ssrtRange;
 		if (!PerformDIVisibilityTest(CONSTS->ssTracer, VIEW->sceneView, surface, reservoir.sample, ssLenght, rngState.Next()))
@@ -111,6 +122,7 @@ void DISpatialResamplingRTG()
 
 	CONSTS->outReservoirs.Store(reservoirIdx, PackDIReservoir(reservoir));
 
+#if !QUARTER_RESOLUTION
 	// Decorrelation
 	{
 		RngState decorrelationRng = RngState::Create(coords, SCENE->gpuScene.frameIdx + 29278u);
@@ -122,20 +134,10 @@ void DISpatialResamplingRTG()
 		}
 	}
 
-	const StochasticDIShadingResult shadingResult = FinalDIShading(surface, V, reservoir.sample, reservoir.weightSum);
+	const DIDemodulatedShading shading = DemodulateDIShading(surface, V, FinalDIShading(surface, V, reservoir.sample, reservoir.weightSum));
 
-	float3 diffuseLo = shadingResult.diffuse;
-	diffuseLo = LuminanceToExposedLuminance(diffuseLo);
-	diffuseLo /= max(surface.diffuseColor, SMALL_NUMBER);
-
-	const float NdotV = saturate(dot(surface.normal, V));
-	const float2 integratedBRDF = GLOBALS->brdfIntegrationLUT.SampleLevel(BindlessSamplers::LinearClampEdge(), float2(NdotV, surface.roughness), 0);
-
-	float3 specularLo = shadingResult.specular;
-	specularLo = LuminanceToExposedLuminance(specularLo);
-	specularLo /= max((surface.specularColor * integratedBRDF.x + integratedBRDF.y), 0.01f);
-
-	CONSTS->rwSpecularHitDist.Store(coords, float4(specularLo, shadingResult.hitDistance));
-	CONSTS->rwDiffuse.Store(coords, diffuseLo);
-	CONSTS->rwLightDirection.Store(coords, OctahedronEncodeNormal(shadingResult.lightDirection));
+	CONSTS->rwSpecularHitDist.Store(coords, shading.specularHitDist);
+	CONSTS->rwDiffuse.Store(coords, shading.diffuse);
+	CONSTS->rwLightDirection.Store(coords, shading.lightDirection);
+#endif // !QUARTER_RESOLUTION
 }

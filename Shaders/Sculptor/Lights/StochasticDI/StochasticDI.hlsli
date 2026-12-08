@@ -5,18 +5,11 @@
 #include "Utils/Packing.hlsli"
 #include "Utils/GBuffer/GBuffer.hlsli"
 #include "Utils/ScreenSpaceTracer.hlsli"
+#include "Utils/Random.hlsli"
+#include "Lights/StochasticDI/EmissiveSample.hlsli"
 
 
 [[shader_struct(DIPackedReservoir)]]
-
-
-struct EmissiveSample
-{
-	float3 location;
-	float3 normal;
-	float3 luminance;
-	float pdf_A;
-};
 
 
 struct DIReservoir
@@ -49,8 +42,11 @@ struct DIReservoir
 
 	[mutating] bool Update(in float rnd, in EmissiveSample newSample, in float p_hat)
 	{
-		const float w_i = p_hat / newSample.pdf_A;
+		return Update(rnd, newSample, p_hat, p_hat / newSample.pdf_A);
+	}
 
+	[mutating] bool Update(in float rnd, in EmissiveSample newSample, in float p_hat, in float w_i)
+	{
 		weightSum += w_i;
 		M         += 1u;
 
@@ -83,9 +79,32 @@ struct DIReservoir
 		return updateReservoir;
 	}
 
+	// Both reservoirs must be unnormalized and use the same target
+	[mutating] bool Merge(in float rnd, in DIReservoir other)
+	{
+		weightSum += other.weightSum;
+		M         += other.M;
+
+		const bool updateReservoir = (rnd * weightSum < other.weightSum);
+
+		if (updateReservoir)
+		{
+			sample         = other.sample;
+			selected_p_hat = other.selected_p_hat;
+		}
+
+		return updateReservoir;
+	}
+
 	[mutating] void Normalize()
 	{
 		weightSum = selected_p_hat > 0.f ? (1.f / selected_p_hat) * weightSum * (1.f / M) : 0.f;
+	}
+
+	// Generalized RIS: MIS weights are already in w_i, so there is no 1/M
+	[mutating] void NormalizeGeneralized()
+	{
+		weightSum = selected_p_hat > 0.f ? weightSum / selected_p_hat : 0.f;
 	}
 };
 
@@ -102,6 +121,25 @@ uint GetScreenReservoirIdx(in uint2 coords, in uint2 resolution)
 	const uint reservoirIdxInTile = EncodeMorton2(coordsInTile);
 
 	return tileIdx * Pow2(64u) + reservoirIdxInTile;
+}
+
+
+// In quarter resolution each reservoir belongs to one full resolution pixel of its 2x2 block, chosen randomly every frame to avoid fixed patterns that could correlate the upscaled signal
+uint2 GetDIReservoirSourcePixel(in uint2 reservoirCoords, in uint frameIdx, in uint2 resolution)
+{
+	if (!VIEW->settings.stochasticDI.quarterResolution)
+	{
+		return reservoirCoords;
+	}
+
+	const uint hash = PCGHash(PCGHash(reservoirCoords.x ^ PCGHash(reservoirCoords.y)) ^ frameIdx);
+	return min(reservoirCoords * 2u + uint2(hash & 1u, (hash >> 1u) & 1u), resolution - 1u);
+}
+
+
+uint2 GetDIReservoirCoords(in uint2 pixelCoords)
+{
+	return VIEW->settings.stochasticDI.quarterResolution ? pixelCoords / 2u : pixelCoords;
 }
 
 
@@ -190,6 +228,27 @@ float3 UnshadowedPathContribution(in SurfaceInfo surface, in float3 V, in Emissi
 }
 
 
+float ComputeBRDFPDF(in ShadedSurface shadedSurface, in float3 location, in float3 V, in EmissiveSample sample)
+{
+	const float3 toSample = sample.location - location;
+	const float  r2       = dot(toSample, toSample);
+	const float3 L        = toSample * rsqrt(r2);
+	const float  cosLight = dot(sample.normal, -L);
+	// Convert pdf from solid angle measure to area measure
+	return cosLight > 0.f ? RTClosure::PDF(shadedSurface, V, L) * cosLight / r2 : 0.f;
+}
+
+
+// Only for MIS weights, so it doesn't have to match the real target
+float EvaluateVisibleSampleSourceTarget(in float3 sourceLocation, in float3 sourceNormal, in EmissiveSample sample)
+{
+	const float3 toSample = sample.location - sourceLocation;
+	const float  r2       = dot(toSample, toSample);
+	const float3 L        = toSample * rsqrt(r2);
+	return Luminance(sample.luminance) * GeometricTermNoVisibility(sample.normal, L, r2) * max(dot(sourceNormal, L), 0.f);
+}
+
+
 struct StochasticDIShadingResult
 {
 	float3 specular;
@@ -211,6 +270,7 @@ StochasticDIShadingResult FinalDIShading(in SurfaceInfo surface, in float3 V, in
 	const float3 L          = toSample / hitDistance;
 
 	result.lightDirection = L;
+	result.hitDistance    = hitDistance;
 
 	const float G = GeometricTermNoVisibility(sample.normal, L, r2);
 
@@ -227,10 +287,39 @@ StochasticDIShadingResult FinalDIShading(in SurfaceInfo surface, in float3 V, in
 
 		const float3 Li = sample.luminance * G * weight;
 		
-		result.diffuse     = lobes.diffuse  * Li;
-		result.specular    = lobes.specular * Li;
-		result.hitDistance = hitDistance;
+		result.diffuse  = lobes.diffuse  * Li;
+		result.specular = lobes.specular * Li;
 	}
+
+	return result;
+}
+
+
+struct DIDemodulatedShading
+{
+	float4 specularHitDist;
+	float3 diffuse;
+	float2 lightDirection;
+};
+
+
+DIDemodulatedShading DemodulateDIShading(in SurfaceInfo surface, in float3 V, in StochasticDIShadingResult shadingResult)
+{
+	float3 diffuseLo = shadingResult.diffuse;
+	diffuseLo = LuminanceToExposedLuminance(diffuseLo);
+	diffuseLo /= max(surface.diffuseColor, SMALL_NUMBER);
+
+	const float NdotV = saturate(dot(surface.normal, V));
+	const float2 integratedBRDF = GLOBALS->brdfIntegrationLUT.SampleLevel(BindlessSamplers::LinearClampEdge(), float2(NdotV, surface.roughness), 0);
+
+	float3 specularLo = shadingResult.specular;
+	specularLo = LuminanceToExposedLuminance(specularLo);
+	specularLo /= max((surface.specularColor * integratedBRDF.x + integratedBRDF.y), 0.01f);
+
+	DIDemodulatedShading result;
+	result.specularHitDist = float4(specularLo, shadingResult.hitDistance);
+	result.diffuse         = diffuseLo;
+	result.lightDirection  = OctahedronEncodeNormal(shadingResult.lightDirection);
 
 	return result;
 }

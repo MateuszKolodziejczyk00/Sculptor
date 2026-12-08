@@ -18,11 +18,14 @@ struct MaterialPayload
 	[mutating] void Encode(in MaterialEvaluationOutput evaluatedMat)
 	{
 		normal             = half3(evaluatedMat.shadingNormal);
+		emissive           = half3(evaluatedMat.emissiveColor);
+		// Tracing that uses only emitted light, so evaluation of other material outputs is skipped
+#ifndef RT_MATERIAL_EMISSIVE_ONLY
 		roughness          = half(evaluatedMat.roughness);
 		clearCoatWeight    = half(evaluatedMat.clearCoatWeight);
 		clearCoatRoughness = half(evaluatedMat.clearCoatRoughness);
 		baseColorMetallic  = PackFloat4x8(float4(evaluatedMat.baseColor.xyz, evaluatedMat.metallic));
-		emissive           = half3(evaluatedMat.emissiveColor);
+#endif // RT_MATERIAL_EMISSIVE_ONLY
 	}
 
 	ShadedSurface AsShadedSurface()

@@ -107,6 +107,16 @@ DeferredShadingRenderStage::DeferredShadingRenderStage()
 {
 }
 
+void DeferredShadingRenderStage::BeginFrame(const RenderScene& renderScene, ViewRenderingSpec& viewSpec)
+{
+	Super::BeginFrame(renderScene, viewSpec);
+
+	if (viewSpec.GetSettings().shading.enableStochasticLighting)
+	{
+		m_stochasticDIRenderer.BeginFrame(viewSpec);
+	}
+}
+
 void DeferredShadingRenderStage::OnRender(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const RenderStageExecutionContext& stageContext)
 {
 	SPT_PROFILER_FUNCTION();

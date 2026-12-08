@@ -295,6 +295,23 @@ struct OpaqueClosure : IClosure
 		return result;
 	}
 
+	// Solid angle pdf of Sample() for given direction
+	static float PDF(in ShadedSurface surface, in float3 viewDir, in float3 direction)
+	{
+		SPT_CHECK_MSG(surface.roughness >= RoughnessDeltaThreshold, L"OpaqueClosure::PDF: delta lobe has no pdf (roughness: {})", surface.roughness);
+
+		surface.roughness          = max(surface.roughness, minRoughness);
+		surface.clearCoatRoughness = max(surface.clearCoatRoughness, minRoughness);
+
+		const LobeProbabilities lobeProbabilites = EstimateLobeProbabilities(surface, dot(surface.normal, viewDir));
+
+		const float diffusePdf   = lobeProbabilites.diffuse   > 0.f ? DiffuseBRDF::PDF(surface.normal, surface.roughness, viewDir, direction) : 0.f;
+		const float specularPdf  = lobeProbabilites.specular  > 0.f ? SpecularBRDF::PDF(surface.normal, surface.roughness, viewDir, direction) : 0.f;
+		const float clearCoatPdf = lobeProbabilites.clearCoat > 0.f ? ClearCoatBRDF::PDF(surface.normal, surface.clearCoatRoughness, viewDir, direction) : 0.f;
+
+		return diffusePdf * lobeProbabilites.diffuse + specularPdf * lobeProbabilites.specular + clearCoatPdf * lobeProbabilites.clearCoat;
+	}
+
 	static LobeProbabilities EstimateLobeProbabilities(in ShadedSurface surface, in float NdotV)
 	{
 		if (NdotV <= 0.f)

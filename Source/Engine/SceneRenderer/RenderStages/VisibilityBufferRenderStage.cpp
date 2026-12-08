@@ -5,6 +5,7 @@
 #include "SceneRenderSystems/StaticMeshes/StaticMeshesRenderSystem.h"
 #include "SceneRenderSystems/Terrain/TerrainRenderSystem.h"
 #include "Utils/hiZRenderer.h"
+#include "Utils/NearestDepthMips.h"
 #include "Utils/Geometry/MaterialsRenderer.h"
 #include "SceneRenderer/Utils/LinearizeDepth.h"
 #include "SceneRenderer/Utils/GBufferUtils.h"
@@ -267,7 +268,8 @@ void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGrap
 		utils::ApplyPOMOffset(graphBuilder, rasterizedDepth, pomDepth, depth);
 	}
 
-	shadingContext.depth        = depth;
+	shadingContext.depth            = depth;
+	shadingContext.nearestDepthMips = nearest_depth::BuildNearestDepthMips(graphBuilder, depth);
 	shadingContext.depthHalfRes = graphBuilder.AcquireExternalTextureView(m_currentDepthHalfRes);
 	shadingContext.historyDepth = historyDepth;
 	if (m_historyDepthHalfRes)

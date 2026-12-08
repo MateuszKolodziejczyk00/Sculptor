@@ -176,6 +176,8 @@ struct ShadingViewContext
 
 	rg::RGTextureViewHandle hiZ;
 
+	rg::RGTextureViewHandle nearestDepthMips;
+
 	rg::RGTextureViewHandle historyDepth;
 	rg::RGTextureViewHandle historyDepthHalfRes;
 

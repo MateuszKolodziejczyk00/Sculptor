@@ -266,11 +266,42 @@ struct ReflectionsSettings
 struct StochasticDISettings
 {
 	[min=1, max=20]
-	Uint32 risSamples = 8;
+	Uint32 risSamples = 4;
 
-	Bool enablePresampling = true;
+	[min=0, max=4]
+	Uint32 brdfSamples = 1;
+
+	// Scales confidence of BRDF candidates in balance heuristic. They are visible by construction, so favoring them reduces chance of selecting occluded light candidate
+	[min=0.1, max=10]
+	Real32 brdfConfidenceFactor = 2.f;
+
+	[min=1, max=128]
+	Uint32 presamplingCandidates = 32;
+
+	[min=1, max=500]
+	Real32 presamplingMaxDistance = 100.f;
+
+	Bool enablePresamplingTemporalReuse = true;
+
+	[min=1, max=64]
+	Uint32 presamplingHistoryLength = 20;
+
+	// Candidates taken from initial samples of the reprojected 8x8 tile last frame (visible from their source pixels). 0 disables visible reservoirs tiles
+	[min=0, max=8]
+	Uint32 visibleSamples = 4;
+
+	// Scales confidence of visible reservoirs tile samples against light candidates in balance heuristic. They were visible from their source pixels, so favoring them reduces chance of selecting occluded light candidate
+	[min=0.1, max=10]
+	Real32 visibleSamplesConfidenceFactor = 2.f;
 
 	Bool enableTemporalResampling = true;
+
+	// Clamps contribution of initial reservoirs to this multiple of the robust average of their 8x8 group, so overweighted samples don't spread through resampling.
+	// Low values remove legit near-field lighting of emitters, where contribution falls off steeply within a group
+	Bool enableBoilingFilter = true;
+
+	[min=1, max=100]
+	Real32 boilingFilterThreshold = 30.f;
 
 	[min=1, max=20]
 	Uint32 spatialSamples = 8;
@@ -289,7 +320,7 @@ struct StochasticDISettings
 	[min=0, max=1]
 	Real32 decorrelationProbability = 0.5f;
 
-	Bool quarterResolution = false;
+	Bool quarterResolution = true;
 
 	[min=1, max=16]
 	Uint32 upscaleSamples = 4;

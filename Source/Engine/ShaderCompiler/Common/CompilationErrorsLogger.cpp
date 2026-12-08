@@ -119,6 +119,8 @@ void CompilationErrorsLogger::OutputShaderCompilationErrors(const lib::String& s
 {
 	SPT_PROFILER_FUNCTION();
 
+	SPT_LOG_ERROR(CompilationErrorsLogger, "Compiling {} failed:\n{}", shaderPath, errors);
+
 	const lib::String logFilePath = GetShaderCompilationErrorsLogsPath(shaderPath, sourceCode, stageCompilationDef);
 	priv::LoggerStreamGuard streamGuard(logFilePath);
 

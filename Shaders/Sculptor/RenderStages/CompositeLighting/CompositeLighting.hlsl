@@ -326,7 +326,7 @@ void CompositeLightingCS(CS_INPUT input)
 	luminance += reflections.diffuse;
 	luminance += reflections.specular;
 #endif // RT_REFLECTIONS_ENABLED
-	   //
+
 #if VOLUMETRIC_CLOUDS_ENABLED
 	if (depth == 0.f)
 	{
