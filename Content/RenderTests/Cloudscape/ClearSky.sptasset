@@ -1,0 +1,9 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::CloudscapeAssetDefinition"
+        ],
+        "spt::as::CloudscapeAssetDefinition": {}
+    },
+    "Type": "spt::as::CloudscapeAsset"
+}

@@ -1,0 +1,65 @@
+{
+	"Type": "Scene",
+	"Scene": "RenderTests/Scenes/DirectionalLightMaterials.sptasset",
+	"Camera": {
+		"Location": [
+			-8.5,
+			0.0,
+			2.2
+		],
+		"Rotation": [
+			0.0,
+			0.1974,
+			0.0
+		],
+		"FOV": 60.0,
+		"Near": 0.05,
+		"Far": 1000.0
+	},
+	"Sun": {
+		"Illuminance": 132000.0,
+		"Direction": [
+			0.3,
+			-0.55,
+			-0.75
+		]
+	},
+	"ViewSettings": {
+		"exposure": {
+			"enableAutoExposure": false,
+			"manualEV100": 15.0
+		},
+		"localTonemap": {
+			"enableLocalExposure": false
+		},
+		"tonemap": {
+			"enableColorDithering": false
+		},
+		"bloom": {
+			"enable": false
+		},
+		"lensFlares": {
+			"enable": false
+		},
+		"dof": {
+			"enable": false
+		},
+		"volumetricFog": {
+			"enableDirLightsInScattering": false
+		},
+		"sunShadows": {
+			"enable": false
+		},
+		"reflections": {
+			"enable": false
+		},
+		"shading": {
+			"enablePOM": false,
+			"enableStochasticLighting": false,
+			"enableColoredAO": false
+		},
+		"upscaler": {
+			"method": 0
+		}
+	}
+}

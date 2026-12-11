@@ -1,0 +1,70 @@
+{
+	"Type": "Scene",
+	"Scene": "RenderTests/Scenes/PTGIFogLocalLights.sptasset",
+	"Camera": {
+		"Location": [
+			-7.0,
+			0.0,
+			1.5
+		],
+		"Rotation": [
+			0.0,
+			0.2,
+			0.0
+		],
+		"FOV": 60.0,
+		"Near": 0.05,
+		"Far": 1000.0
+	},
+	"Sun": {
+		"Illuminance": 0.01,
+		"Direction": [
+			-0.5,
+			-0.3,
+			-0.8
+		]
+	},
+	"ViewSettings": {
+		"exposure": {
+			"enableAutoExposure": false,
+			"manualEV100": 3.5
+		},
+		"localTonemap": {
+			"enableLocalExposure": false
+		},
+		"tonemap": {
+			"enableColorDithering": false
+		},
+		"bloom": {
+			"enable": false
+		},
+		"lensFlares": {
+			"enable": false
+		},
+		"dof": {
+			"enable": false
+		},
+		"volumetricFog": {
+			"enableDirLightsInScattering": false
+		},
+		"sunShadows": {
+			"enable": false
+		},
+		"reflections": {
+			"enable": true,
+			"useSharc": true,
+			"usePTGI": true
+		},
+		"shading": {
+			"enablePOM": false,
+			"enableStochasticLighting": false,
+			"enableColoredAO": false
+		},
+		"upscaler": {
+			"method": 1,
+			"enableUnifiedDenoising": true,
+			"renderResolutionScale": 1.0
+		}
+	},
+	"WarmupFrames": 32
+}

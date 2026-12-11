@@ -5,7 +5,7 @@
         ],
         "spt::as::SceneDefinition": {
             "Terrain": "../Terrain/Terrain.sptasset",
-            "Cloudscape": "../../Cloudscape/Cloudscape.sptasset",
+            "Cloudscape": "../Cloudscape/ClearSky.sptasset",
             "SceneSettings": {
                 "fog": {
                     "globalDensity": 0.0

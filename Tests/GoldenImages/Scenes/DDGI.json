@@ -17,7 +17,7 @@
 		"Far": 1000.0
 	},
 	"Sun": {
-		"Illuminance": 120000.0,
+		"Illuminance": 132000.0,
 		"Direction": [
 			-0.2,
 			0.1,
@@ -53,7 +53,8 @@
 		},
 		"reflections": {
 			"enable": true,
-			"useSharc": false
+			"useSharc": false,
+			"usePTGI": false
 		},
 		"shading": {
 			"enablePOM": false,

@@ -5,10 +5,11 @@
         ],
         "spt::as::SceneDefinition": {
             "Prefab": "../Prefabs/FogLocalLights.sptasset",
-            "Cloudscape": "../../Cloudscape/Cloudscape.sptasset",
+            "Cloudscape": "../Cloudscape/ClearSky.sptasset",
             "SceneSettings": {
                 "fog": {
                     "globalDensity": 0.1,
+                    "heightFalloff": 0.1,
                     "phaseAnisotropy": 0.2
                 },
                 "clouds": {

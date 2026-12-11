@@ -1,0 +1,35 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::SceneDefinition"
+        ],
+        "spt::as::SceneDefinition": {
+            "Prefab": "../Prefabs/PTGIFogLocalLights.sptasset",
+            "Cloudscape": "../Cloudscape/ClearSky.sptasset",
+            "SceneSettings": {
+                "fog": {
+                    "globalDensity": 0.1,
+                    "heightFalloff": 0.1,
+                    "phaseAnisotropy": 0.2
+                },
+                "clouds": {
+                    "enable": true
+                },
+                "lighting": {
+                    "ambientIntensity": 0.0
+                },
+                "localShadows": {
+                    "enable": false
+                },
+                "terrain": {
+                    "enable": false,
+                    "enableGrass": false
+                },
+                "ddgi": {
+                    "enable": false
+                }
+            }
+        }
+    },
+    "Type": "spt::as::SceneAsset"
+}

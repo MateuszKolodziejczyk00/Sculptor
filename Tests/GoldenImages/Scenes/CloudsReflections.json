@@ -1,0 +1,71 @@
+{
+	"Type": "Scene",
+	"Scene": "RenderTests/Scenes/CloudsReflections.sptasset",
+	"Camera": {
+		"Location": [
+			0.0,
+			0.0,
+			1.7
+		],
+		"Rotation": [
+			0.0,
+			-0.05,
+			0.0
+		],
+		"FOV": 80.0,
+		"Near": 0.05,
+		"Far": 1000.0
+	},
+	"Sun": {
+		"Illuminance": 132000.0,
+		"Direction": [
+			-0.5,
+			-0.6,
+			-0.5
+		]
+	},
+	"WarmupFrames": 32,
+	"ViewSettings": {
+		"exposure": {
+			"enableAutoExposure": false,
+			"manualEV100": 14.0
+		},
+		"localTonemap": {
+			"enableLocalExposure": false
+		},
+		"tonemap": {
+			"enableColorDithering": false
+		},
+		"bloom": {
+			"enable": false
+		},
+		"lensFlares": {
+			"enable": false
+		},
+		"dof": {
+			"enable": false
+		},
+		"volumetricFog": {
+			"enableDirLightsInScattering": false
+		},
+		"sunShadows": {
+			"enable": false
+		},
+		"reflections": {
+			"enable": true,
+			"useSharc": false,
+			"usePTGI": false
+		},
+		"shading": {
+			"enablePOM": false,
+			"enableStochasticLighting": false,
+			"enableColoredAO": false
+		},
+		"upscaler": {
+			"method": 1,
+			"enableUnifiedDenoising": true,
+			"renderResolutionScale": 1.0
+		}
+	},
+	"MaxFlipMean": 0.01
+}
