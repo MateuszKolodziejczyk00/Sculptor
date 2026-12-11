@@ -14,9 +14,12 @@ static constexpr Uint32 cascadesNum     = 5u;
 static constexpr Uint32 cascadeResXY    = 16u;
 static constexpr Uint32 cascadeResZ     = 8u;
 static constexpr Uint32 cascadeCellsNum = cascadeResXY * cascadeResXY * cascadeResZ;
+// Separate lists for DI and scattering lights
+static constexpr Uint32 setsNum         = 2u;
 static constexpr Real32 baseCellSize    = 2.f;
-// 0xFFFF is reserved as list terminator
-static constexpr Uint32 nodesCapacity   = 0xFFFFu;
+static constexpr Uint32 nodesCapacity   = 1u << 20;
+// Nodes store Uint16 light indices
+static constexpr Uint32 listEnd         = 0xFFFFu;
 } // lights_grid_constants
 
 
@@ -31,13 +34,14 @@ using LightsGridCascades = lib::StaticArray<LightsGridCascade, lights_grid_const
 
 BEGIN_SHADER_STRUCT(LightsGridData)
 	SHADER_STRUCT_FIELD(LightsGridCascades,          cascades)
-	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<Uint16>, cells)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<Uint32>, cells)
 	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<Uint16>, nodes)
 END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(SceneLightsData)
 	SHADER_STRUCT_FIELD(HeightFogParams,                                   heightFog)
+	SHADER_STRUCT_FIELD(Real32,                                            fogPhaseAnisotropy)
 	SHADER_STRUCT_FIELD(Uint32,                                            localLightsNum)
 	SHADER_STRUCT_FIELD(Uint32,                                            directionalLightsNum)
 	SHADER_STRUCT_FIELD(Bool,                                              hasValidCloudsTransmittanceMap)

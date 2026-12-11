@@ -7,14 +7,19 @@
 
 // Must match lights_grid_constants in SceneLightsTypes.h
 #define LIGHTS_GRID_CASCADES_NUM    5
-#define LIGHTS_GRID_NODES_CAPACITY  0xFFFFu
+#define LIGHTS_GRID_NODES_CAPACITY  (1u << 20)
 #define LIGHTS_GRID_LIST_END        0xFFFFu
 static const uint3 LightsGridCascadeRes = uint3(16u, 16u, 8u);
 
+// Each set has separate lists
+#define LIGHTS_GRID_SET_DI          0u
+#define LIGHTS_GRID_SET_SCATTERING  1u
+#define LIGHTS_GRID_SETS_NUM        2u
 
-uint GetLightsGridCellIdx(in uint cascadeIdx, in uint3 coords)
+
+uint GetLightsGridCellIdx(in uint setIdx, in uint cascadeIdx, in uint3 coords)
 {
-	return ((cascadeIdx * LightsGridCascadeRes.z + coords.z) * LightsGridCascadeRes.y + coords.y) * LightsGridCascadeRes.x + coords.x;
+	return (((setIdx * LIGHTS_GRID_CASCADES_NUM + cascadeIdx) * LightsGridCascadeRes.z + coords.z) * LightsGridCascadeRes.y + coords.y) * LightsGridCascadeRes.x + coords.x;
 }
 
 
@@ -52,7 +57,7 @@ struct LightsGridCellLights
 extension LightsGridData
 {
 	// Returns empty list for locations outside of all cascades
-	LightsGridCellLights GetCellLights(in float3 location)
+	LightsGridCellLights GetCellLights(in uint setIdx, in float3 location)
 	{
 		LightsGridCellLights cellLights;
 		cellLights.nodes   = nodes;
@@ -64,7 +69,7 @@ extension LightsGridData
 			uint3 coords;
 			if (cascades[cascadeIdx].GetCellCoords(location, OUT coords))
 			{
-				cellLights.nodeIdx = cells.Load(GetLightsGridCellIdx(cascadeIdx, coords));
+				cellLights.nodeIdx = cells.Load(GetLightsGridCellIdx(setIdx, cascadeIdx, coords));
 				break;
 			}
 		}

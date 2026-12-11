@@ -7,6 +7,7 @@
 [[shader_params(GPURenderView, VIEW)]]
 [[shader_params(SharcUpdateParams, CONSTS)]]
 [[shader_params(CloudscapeProbesParams, PARAMS_CLOUDSCAPE_PROBES)]]
+[[shader_params(DDGIGPUScene, PARAMS_DDGI_SCENE)]]
 
 #include "SpecularReflections/RTGITracingUtils.hlsli"
 
@@ -17,11 +18,15 @@
 #include "RenderStages/VolumetricFog/VolumetricFog.hlsli"
 
 #include "Lights/Lighting.hlsli"
+#include "RenderStages/VolumetricFog/StochasticFogInScattering.hlsli"
 
 #include "Utils/SceneViewUtils.hlsli"
 #include "Utils/Packing.hlsli"
 #include "Utils/ScreenSpaceTracer.hlsli"
 #include "Utils/GBuffer/GBuffer.hlsli"
+
+
+static const float missRayLength = 1000.f;
 
 
 float3 QueryLuminanceInPreviousCache(in float3 rayDirection, in float3 hitLocation, in const RayHitResult hitResult, in const ShadedSurface surface)
@@ -65,10 +70,8 @@ float3 ShadeMissRay(in float3 rayOrigin, in float3 rayDirection)
 	const CloudscapeSample cloudscapeSample = SampleHighResCloudscape(rayDirection);
 	luminance = cloudscapeSample.inScattering + luminance * cloudscapeSample.transmittance;
 
-	const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, rayOrigin, rayOrigin + rayDirection * 1000.f);
+	const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, rayOrigin, rayOrigin + rayDirection * missRayLength);
 	luminance *= fogTransmittance;
-
-	luminance += SampleCloudscapeInScattering(rayOrigin, rayDirection);
 
 	return luminance;
 }
@@ -180,6 +183,8 @@ void SharcUpdateRTG()
 		hitsNum++;
 		const ShadingSample sample = RTClosure::Sample(shadedSurface, fromDir, rng);
 
+		const float3 segmentOrigin = worldLocation;
+
 		RayHitResult hitRes;
 		bool isScreenSpaceHit = false;
 		[branch]
@@ -235,13 +240,22 @@ void SharcUpdateRTG()
 		coherenceHint = (hitRes.hitType == RTGBUFFER_HIT_TYPE_VALID_HIT) ? 1u : 0u;
 		ReorderThread(coherenceHint, 1u);
 
+		// Fog in-scattering along the segment is treated as radiance of the hit (cached in its cell), local lights are skipped
+		float3 segmentFogInScattering = 0.f;
+		if (hitRes.hitType == RTGBUFFER_HIT_TYPE_VALID_HIT || hitRes.hitType == RTGBUFFER_HIT_TYPE_NO_HIT)
+		{
+			const float segmentLength = hitRes.hitType == RTGBUFFER_HIT_TYPE_VALID_HIT ? distance(segmentOrigin, worldLocation + sample.direction * hitRes.hitDistance) : missRayLength;
+			const float scatteringDistance = SampleFogScatteringDistance(SCENE->lights.heightFog, segmentOrigin, segmentLength, rng.Next());
+			segmentFogInScattering = ComputeStochasticFogInScattering(segmentOrigin, sample.direction, segmentLength, scatteringDistance, false);
+		}
+
 		if (hitRes.hitType == RTGBUFFER_HIT_TYPE_VALID_HIT)
 		{
 			const bool isLastBounce = (it == (bouncesNum - 1u));
 
 			const float3 hitLocation = worldLocation + sample.direction * hitRes.hitDistance;
 
-			const float3 Li = ShadeHitRay(hitLocation, sample.direction, hitRes, shadedSurface, isLastBounce);
+			const float3 Li = ShadeHitRay(hitLocation, sample.direction, hitRes, shadedSurface, isLastBounce) + segmentFogInScattering;
 
 			worldLocation = hitLocation;
 			normal        = hitRes.normal;
@@ -282,7 +296,7 @@ void SharcUpdateRTG()
 		{
 			const float3 Li = ShadeMissRay(worldLocation, sample.direction);
 
-			SharcUpdateMiss(sharcParams, sharcState, Li);
+			SharcUpdateMiss(sharcParams, sharcState, Li + segmentFogInScattering);
 			break;
 		}
 		else

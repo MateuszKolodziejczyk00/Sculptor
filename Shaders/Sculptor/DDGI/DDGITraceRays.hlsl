@@ -13,6 +13,8 @@
 #include "Atmosphere/VolumetricClouds/Cloudscape.hlsli"
 #include "DDGI/DDGITypes.hlsli"
 #include "Lights/Lighting.hlsli"
+#include "RenderStages/VolumetricFog/StochasticFogInScattering.hlsli"
+#include "Utils/Random.hlsli"
 #include "Utils/SceneViewUtils.hlsli"
 #include "Utils/Packing.hlsli"
 
@@ -90,11 +92,10 @@ void DDGIProbeRaysRTG()
 	{
 		const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, probeWorldLocation, traceEndLocation);
 		luminance *= fogTransmittance;
-	}
 
-	if (traceResult.visibility.isMiss)
-	{
-		luminance += SampleCloudscapeInScattering(probeWorldLocation, rayDirection);
+		RngState rng = RngState::Create(dispatchIdx, GPUScene().frameIdx);
+		const float scatteringDistance = SampleFogScatteringDistance(SCENE->lights.heightFog, probeWorldLocation, distanceTraveled, rng.Next());
+		luminance += ComputeStochasticFogInScattering(probeWorldLocation, rayDirection, distanceTraveled, scatteringDistance, false);
 	}
 
 	// wave-size anti firefly

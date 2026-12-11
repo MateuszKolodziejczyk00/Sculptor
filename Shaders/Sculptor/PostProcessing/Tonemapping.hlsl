@@ -117,13 +117,12 @@ float3 ApplyWhiteBalance(in float3 linearColorRGB, in float whitePointTemperatur
 	// See: "The von Kries chromatic adaptation transform and its generalization"
 	// We use Bradford's transformation matrices which improve adaptation of blue colors as mentioned in:
 	// https://en.wikipedia.org/wiki/LMS_color_space
-
-	const float3 whitePointXYZ = ComputePlanckLocus(whitePointTemperature);
-	const float3 whitePointLMS = XYZToLMSBradford(whitePointXYZ);
+	const float3 whitePointLMS     = XYZToLMSBradford(ComputePlanckLocus(whitePointTemperature));
+	const float3 referenceWhiteLMS = XYZToLMSBradford(ComputePlanckLocus(6500.f));
 
 	const float3 linearColorLMS = XYZToLMSBradford(RGBToXYZ(linearColorRGB));
 
-	const float3 balancedColorLMS = linearColorLMS / whitePointLMS;
+	const float3 balancedColorLMS = linearColorLMS * (referenceWhiteLMS / whitePointLMS);
 
 	return XYZToRGB(LMSToXYZBradford(balancedColorLMS));
 }

@@ -711,39 +711,39 @@ void UpdateCloudscapeHighResProbe(rg::RenderGraphBuilder& graphBuilder, ViewRend
 
 } // cloudscape_probe
 
-namespace sky_in_scattering_lut
+namespace height_fog_in_scattering_lut
 {
 
-BEGIN_SHADER_STRUCT(SkyInScatteringLUTConstants)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>, rwSkyInScatteringLUT)
+BEGIN_SHADER_STRUCT(HeightFogInScatteringLUTConstants)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>, rwHeightFogInScatteringLUT)
 	SHADER_STRUCT_FIELD(HeightFogParams,                   heightFogParams)
-	SHADER_STRUCT_FIELD(math::Vector2f,                    rcpSkyInScatteringLUTRes)
+	SHADER_STRUCT_FIELD(math::Vector2f,                    rcpHeightFogInScatteringLUTRes)
 END_SHADER_STRUCT();
 
 
-SIMPLE_COMPUTE_PSO(RenderSkyInScatteringLUTPipeline, "Sculptor/RenderStages/VolumetricFog/RenderSkyInScatteringLUT.hlsl", RenderSkyInScatteringLUTCS);
+SIMPLE_COMPUTE_PSO(RenderHeightFogInScatteringLUTPipeline, "Sculptor/RenderStages/VolumetricFog/RenderHeightFogInScatteringLUT.hlsl", RenderHeightFogInScatteringLUTCS);
 
 
 static rg::RGTextureViewHandle Render(rg::RenderGraphBuilder& graphBuilder, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const HeightFogParams& heightFogParams)
 {
 	SPT_PROFILER_FUNCTION();
 
-	rg::RGTextureViewHandle skyInScatteringLUT = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Sky In-Scattering LUT"), rg::TextureDef(math::Vector3u(32u, 32u, 32u), rhi::EFragmentFormat::RGBA16_S_Float));
+	rg::RGTextureViewHandle heightFogInScatteringLUT = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Height Fog In-Scattering LUT"), rg::TextureDef(math::Vector3u(32u, 32u, 32u), rhi::EFragmentFormat::RGBA16_S_Float));
 
-	SkyInScatteringLUTConstants skyInScatteringLUTConstants;
-	skyInScatteringLUTConstants.rwSkyInScatteringLUT     = skyInScatteringLUT;
-	skyInScatteringLUTConstants.heightFogParams          = heightFogParams;
-	skyInScatteringLUTConstants.rcpSkyInScatteringLUTRes = skyInScatteringLUT->GetResolution2D().cast<Real32>().cwiseInverse();
+	HeightFogInScatteringLUTConstants heightFogInScatteringLUTConstants;
+	heightFogInScatteringLUTConstants.rwHeightFogInScatteringLUT     = heightFogInScatteringLUT;
+	heightFogInScatteringLUTConstants.heightFogParams                = heightFogParams;
+	heightFogInScatteringLUTConstants.rcpHeightFogInScatteringLUTRes = heightFogInScatteringLUT->GetResolution2D().cast<Real32>().cwiseInverse();
 
-	graphBuilder.Dispatch(RG_DEBUG_NAME("Compute Sky In-Scattering LUT"),
-						  RenderSkyInScatteringLUTPipeline::pso,
-						  math::Utils::DivideCeil(skyInScatteringLUT->GetResolution2D(), math::Vector2u(8u, 8u)),
-						  rg::ShaderParams(skyInScatteringLUTConstants));
+	graphBuilder.Dispatch(RG_DEBUG_NAME("Compute Height Fog In-Scattering LUT"),
+						  RenderHeightFogInScatteringLUTPipeline::pso,
+						  math::Utils::DivideCeil(heightFogInScatteringLUT->GetResolution2D(), math::Vector2u(8u, 8u)),
+						  rg::ShaderParams(heightFogInScatteringLUTConstants));
 
-	return skyInScatteringLUT;
+	return heightFogInScatteringLUT;
 }
 
-} // sky_in_scattering_lut
+} // height_fog_in_scattering_lut
 
 VolumetricCloudsRenderer::VolumetricCloudsRenderer()
 	: m_mainViewClouds(RENDERER_RESOURCE_NAME("Main View Clouds"))
@@ -940,7 +940,7 @@ void VolumetricCloudsRenderer::RenderPerView(rg::RenderGraphBuilder& graphBuilde
 	cloudscape_probe::high_res::UpdateCloudscapeHighResProbe(graphBuilder, viewSpec, highResProbeParams);
 
 	const ParticipatingMediaViewRenderSystem& pmSystem = viewSpec.GetRenderSystemChecked<ParticipatingMediaViewRenderSystem>();
-	const rg::RGTextureViewHandle skyInScatteringLUT = sky_in_scattering_lut::Render(graphBuilder, renderScene, viewSpec, pmSystem.GetHeightFogParams());
+	const rg::RGTextureViewHandle heightFogInScatteringLUT = height_fog_in_scattering_lut::Render(graphBuilder, renderScene, viewSpec, pmSystem.GetHeightFogParams());
 
 	ShadingViewContext& shadingViewContext = viewSpec.GetShadingViewContext();
 
@@ -949,7 +949,7 @@ void VolumetricCloudsRenderer::RenderPerView(rg::RenderGraphBuilder& graphBuilde
 	cloudscapeProbesParams.cloudscapeProbes           = cloudscapeProbes;
 	cloudscapeProbesParams.cloudscapeIrradianceProbes = cloudscapeIrradianceProbes;
 	cloudscapeProbesParams.cloudscapeHighResProbe     = cloudscapeHighResProbe;
-	cloudscapeProbesParams.skyInScatteringLUT         = skyInScatteringLUT;
+	cloudscapeProbesParams.heightFogInScatteringLUT   = heightFogInScatteringLUT;
 
 	shadingViewContext.cloudscapeProbesParams = graphBuilder.CreateGPUData(cloudscapeProbesParams);
 }
@@ -1180,6 +1180,7 @@ void VolumetricCloudsRenderer::LoadOrCreateBaseShapeNoiseTexture()
 		const Bool saveResult = gfx::TextureWriter::SaveTexture(baseShapeNoiseData.resolution, baseShapeNoiseData.format, baseShapeNoiseData.linearData, texturePath);
 		SPT_CHECK(saveResult);
 
+		texture = gfx::TextureLoader::LoadTexture(texturePath);
 		SPT_CHECK(!!texture);
 	}
 

@@ -299,6 +299,23 @@ struct ShadowRayPayload
 };
 
 
+// Clouds transmittance map is rendered only for the first directional light
+float SampleCloudsTransmittance(in float3 location)
+{
+	if (SCENE->lights.hasValidCloudsTransmittanceMap)
+	{
+		const float4 ctmCS = mul(SCENE->lights.cloudsTransmittanceViewProj, float4(location, 1.f));
+		if (all(ctmCS.xy <= ctmCS.w) && all(ctmCS.xy >= -ctmCS.w))
+		{
+			const float2 ctmUV = (ctmCS.xy / ctmCS.w) * 0.5f + 0.5f;
+			return SCENE->lights.cloudsTransmittanceMap.SampleLevel(BindlessSamplers::LinearClampEdge(), ctmUV, 0.f);
+		}
+	}
+
+	return 1.f;
+}
+
+
 float3 CalcReflectedLuminance_Direct(in ShadedSurface surface, in SurfaceGeometry geometry, in float3 viewDir)
 {
 	float3 luminance = 0.f;
@@ -312,18 +329,10 @@ float3 CalcReflectedLuminance_Direct(in ShadedSurface surface, in SurfaceGeometr
 
 			float3 lightIlluminance = directionalLight.illuminance;
 
-			float cloudsTransmittance = 1.f;
-			if(i == 0u && SCENE->lights.hasValidCloudsTransmittanceMap)
+			if (i == 0u)
 			{
-				const float4 ctmCS = mul(SCENE->lights.cloudsTransmittanceViewProj, float4(geometry.location, 1.f));
-				if(all(ctmCS.xy <= ctmCS.w) && all(ctmCS.xy >= -ctmCS.w))
-				{
-					const float2 ctmUV = (ctmCS.xy / ctmCS.w) *	0.5f + 0.5f;
-					cloudsTransmittance = SCENE->lights.cloudsTransmittanceMap.SampleLevel(BindlessSamplers::LinearClampEdge(), ctmUV, 0.f);
-				}
+				lightIlluminance *= SampleCloudsTransmittance(geometry.location);
 			}
-
-			lightIlluminance *= cloudsTransmittance;
 
 			const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, geometry.location, geometry.location - directionalLight.direction * 1500.f);
 			lightIlluminance *= fogTransmittance;
@@ -350,7 +359,7 @@ float3 CalcReflectedLuminance_Direct(in ShadedSurface surface, in SurfaceGeometr
 	// Local Lights
 
 	{
-		LightsGridCellLights cellLights = LightsGrid().GetCellLights(geometry.location);
+		LightsGridCellLights cellLights = LightsGrid().GetCellLights(LIGHTS_GRID_SET_DI, geometry.location);
 
 		uint lightIdx;
 		while (cellLights.Next(OUT lightIdx))

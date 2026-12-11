@@ -18,10 +18,59 @@
 #include "Utils/SceneViewUtils.hlsli"
 #include "Utils/ScreenSpaceTracer.hlsli"
 #include "Utils/GBuffer/GBuffer.hlsli"
+#include "Utils/Wave.hlsli"
 
 
 static const float rayOriginOffset = 0.02f;
 static const float missHitDistance = 2000.f;
+
+// Fog samples further from the ray origin skip local lights
+static const float fogLocalLightsMaxScatteringDistance = 25.f;
+
+
+// Must match fog samples buffer size in SpecularReflectionsRenderStage.cpp
+uint GetFogSamplesCapacity()
+{
+	const uint2 resolution = CONSTS->gpuGBuffer.GetResolution();
+	return resolution.x * resolution.y;
+}
+
+
+void EnqueueFogSample(in uint2 pixel, in float3 rayOrigin, in float rayLength, in float random)
+{
+	const float scatteringDistance = SampleFogScatteringDistance(SCENE->lights.heightFog, rayOrigin, rayLength, random);
+
+	const bool useLocalLights = scatteringDistance < fogLocalLightsMaxScatteringDistance;
+
+	const uint2 localLightsBallot = WaveActiveBallot(useLocalLights).xy;
+	const uint localLightsNum = countbits(localLightsBallot.x) + countbits(localLightsBallot.y);
+	const uint noLocalLightsNum = WaveActiveCountBits(true) - localLightsNum;
+
+	uint localLightsOffset   = 0u;
+	uint noLocalLightsOffset = 0u;
+	if (WaveIsFirstLane())
+	{
+		const uint samplesNum = localLightsNum + noLocalLightsNum;
+		const uint samplesOffset = CONSTS->rwFogIndirectArgs.Cast<uint>().AtomicAdd(3u, samplesNum);
+		CONSTS->rwFogIndirectArgs.Cast<uint>().AtomicMax(0u, (samplesOffset + samplesNum + 63u) / 64u);
+
+		localLightsOffset   = CONSTS->rwFogIndirectArgs.Cast<uint>().AtomicAdd(4u, localLightsNum);
+		noLocalLightsOffset = CONSTS->rwFogIndirectArgs.Cast<uint>().AtomicAdd(5u, noLocalLightsNum);
+	}
+
+	// Wave reads must stay outside of the select below, it's compiled to a branch
+	localLightsOffset   = WaveReadLaneFirst(localLightsOffset);
+	noLocalLightsOffset = WaveReadLaneFirst(noLocalLightsOffset);
+
+	const uint compactedLocalLightsIdx = GetCompactedIndex(localLightsBallot, WaveGetLaneIndex());
+	const uint compactedNoLocalLightsIdx = WavePrefixCountBits(true) - compactedLocalLightsIdx;
+
+	const uint sampleIdx = useLocalLights
+	                     ? localLightsOffset + compactedLocalLightsIdx
+	                     : GetFogSamplesCapacity() - 1u - (noLocalLightsOffset + compactedNoLocalLightsIdx);
+
+	CONSTS->rwFogSamples.Store(sampleIdx, uint2(pixel.x | (pixel.y << 16u), asuint(scatteringDistance)));
+}
 
 
 float3 ShadeMiss(in float3 location, in float3 rayDirection)
@@ -31,10 +80,6 @@ float3 ShadeMiss(in float3 location, in float3 rayDirection)
 
 	const CloudscapeSample cloudscapeSample = SampleHighResCloudscape(location, rayDirection);
 	luminance = cloudscapeSample.inScattering + luminance * cloudscapeSample.transmittance;
-
-	luminance *= EvaluateHeightBasedTransmittanceForSegment(CONSTS->heightFog, location, location + rayDirection * missHitDistance);
-
-	luminance += SampleCloudscapeInScattering(location, rayDirection);
 
 	return luminance;
 }
@@ -78,6 +123,11 @@ void PTGIRTG()
 	const uint2 pixel = DispatchRaysIndex().xy;
 
 	RngState rng = RngState::Create(pixel, CONSTS->seed);
+
+	if (all(pixel == 0u))
+	{
+		CONSTS->rwFogIndirectArgs[0].dispatchGroups.yz = 1u;
+	}
 
 	const float selectionPdf = CONSTS->resolutionScale;
 	const bool isTraced = rng.Next() < selectionPdf;
@@ -158,6 +208,14 @@ void PTGIRTG()
 		hitDistance = missHitDistance;
 
 		incomingLuminance = ShadeMiss(surface.location, sample.direction);
+	}
+
+	if (hitDistance > 0.f)
+	{
+		incomingLuminance *= EvaluateHeightBasedTransmittanceForSegment(CONSTS->heightFog, surface.location, surface.location + sample.direction * hitDistance);
+
+		RngState fogRng = RngState::Create(pixel, CONSTS->seed + 1u);
+		EnqueueFogSample(pixel, surface.location, hitDistance, fogRng.Next());
 	}
 
 	CONSTS->rwLuminance[pixel]       = CONSTS->rwLuminance[pixel] + LuminanceToExposedLuminance(throughput * incomingLuminance);

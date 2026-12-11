@@ -563,6 +563,15 @@ END_SHADER_STRUCT();
 namespace pt_gi
 {
 
+// Queue of fog scattering samples: with local lights from the front, without them from the back
+BEGIN_SHADER_STRUCT(PTGIFogIndirectArgs)
+	SHADER_STRUCT_FIELD(math::Vector3u, dispatchGroups)
+	SHADER_STRUCT_FIELD(Uint32,         samplesNum)
+	SHADER_STRUCT_FIELD(Uint32,         localLightsSamplesNum)
+	SHADER_STRUCT_FIELD(Uint32,         noLocalLightsSamplesNum)
+END_SHADER_STRUCT();
+
+
 BEGIN_SHADER_STRUCT(PTGIConstants)
 	SHADER_STRUCT_FIELD(Uint32,                            seed)
 	SHADER_STRUCT_FIELD(Real32,                            resolutionScale)
@@ -574,7 +583,14 @@ BEGIN_SHADER_STRUCT(PTGIConstants)
 	SHADER_STRUCT_FIELD(Real32,                            ssrTraceLength)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector3f>, rwLuminance)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, rwSpecularHitDist)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<math::Vector2u>,      rwFogSamples) // packed pixel, scattering distance
+	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<PTGIFogIndirectArgs>, rwFogIndirectArgs)
 END_SHADER_STRUCT();
+
+
+BEGIN_SHADER_STRUCT(PTGIPermutation)
+	SHADER_STRUCT_FIELD(SharcShadersPermutation, SHARC_PERMUTATION)
+END_SHADER_STRUCT()
 
 
 RT_PSO(PTGIPSO)
@@ -591,19 +607,24 @@ RT_PSO(PTGIPSO)
 		HIT_PERMUTATION_DOMAIN(mat::RTHitGroupPermutation);
 	};
 
-	PERMUTATION_DOMAIN(SharcShadersPermutation);
+	PERMUTATION_DOMAIN(PTGIPermutation);
 
 	static void PrecachePSOs(rdr::PSOCompilerInterface& compiler, const rdr::PSOPrecacheParams& params)
 	{
 		const lib::DynamicArray<HitGroup> hitGroups = mat::MaterialsSubsystem::Get().GetRTHitGroups<HitGroup>();
 		const rhi::RayTracingPipelineDefinition psoDefinition{ .maxRayRecursionDepth = 1u };
-		CompilePermutation(compiler, psoDefinition, hitGroups, SharcShadersPermutation{ .SHARC_DEMODULATE_MATERIALS = false });
-		CompilePermutation(compiler, psoDefinition, hitGroups, SharcShadersPermutation{ .SHARC_DEMODULATE_MATERIALS = true });
+		for (const Bool demodulateMaterials : { false, true })
+		{
+			CompilePermutation(compiler, psoDefinition, hitGroups, PTGIPermutation{ .SHARC_PERMUTATION = SharcShadersPermutation{ .SHARC_DEMODULATE_MATERIALS = demodulateMaterials } });
+		}
 	}
 };
 
 
-static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, ViewRenderingSpec& viewSpec)
+SIMPLE_COMPUTE_PSO(PTGIFogInScatteringPSO, "Sculptor/SpecularReflections/PTGIFogInScattering.hlsl", PTGIFogInScatteringCS);
+
+
+static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -622,21 +643,41 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 	constexpr Uint32 baseSeed = 0x5B1E3A77u;
 
 	PTGIConstants shaderConstants;
-	shaderConstants.seed              = static_cast<Uint32>(lib::HashCombine(baseSeed, viewSpec.GetFrameIdx()));
-	shaderConstants.resolutionScale   = settings.reflections.ptGIResolutionScale;
-	shaderConstants.heightFog         = viewSpec.GetRenderSystemChecked<ParticipatingMediaViewRenderSystem>().GetHeightFogParams();
-	shaderConstants.skyViewLUT        = viewContext.skyViewLUT;
-	shaderConstants.atmosphereParams  = atmosphereContext.atmosphereParams;
-	shaderConstants.gpuGBuffer        = viewContext.gBuffer.GetGPUGBuffer(viewContext.depth);
-	shaderConstants.ssrTracer         = CreateScreenSpaceTracerData(viewContext.linearDepth, settings.reflections.ssrtSteps);
-	shaderConstants.ssrTraceLength    = settings.reflections.ssrtTraceLength;
-	shaderConstants.rwLuminance       = viewContext.luminance;
-	shaderConstants.rwSpecularHitDist = specularHitDist;
+	shaderConstants.seed               = static_cast<Uint32>(lib::HashCombine(baseSeed, viewSpec.GetFrameIdx()));
+	shaderConstants.resolutionScale    = settings.reflections.ptGIResolutionScale;
+	shaderConstants.heightFog          = viewSpec.GetRenderSystemChecked<ParticipatingMediaViewRenderSystem>().GetHeightFogParams();
+	shaderConstants.skyViewLUT         = viewContext.skyViewLUT;
+	shaderConstants.atmosphereParams   = atmosphereContext.atmosphereParams;
+	shaderConstants.gpuGBuffer         = viewContext.gBuffer.GetGPUGBuffer(viewContext.depth);
+	shaderConstants.ssrTracer          = CreateScreenSpaceTracerData(viewContext.linearDepth, settings.reflections.ssrtSteps);
+	shaderConstants.ssrTraceLength     = settings.reflections.ssrtTraceLength;
+	shaderConstants.rwLuminance        = viewContext.luminance;
+	shaderConstants.rwSpecularHitDist  = specularHitDist;
+
+	const Uint64 fogSamplesNum = resolution.x() * resolution.y();
+	const rg::RGBufferViewHandle fogSamples = graphBuilder.CreateBufferView(RG_DEBUG_NAME("PT GI Fog Samples"), rhi::BufferDefinition(fogSamplesNum * sizeof(math::Vector2u), rhi::EBufferUsage::Storage), rhi::EMemoryUsage::GPUOnly);
+	fogSamples->SetNonDeterministic(); // atomics
+
+	const rg::RGBufferViewHandle fogIndirectArgs = graphBuilder.CreateBufferView(RG_DEBUG_NAME("PT GI Fog Indirect Args"), rhi::BufferDefinition(sizeof(PTGIFogIndirectArgs), lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::Indirect, rhi::EBufferUsage::TransferDst)), rhi::EMemoryUsage::GPUOnly);
+	graphBuilder.FillFullBuffer(RG_DEBUG_NAME("Clear PT GI Fog Indirect Args"), fogIndirectArgs, 0u);
+
+	shaderConstants.rwFogSamples      = fogSamples;
+	shaderConstants.rwFogIndirectArgs = fogIndirectArgs;
+
+	PTGIPermutation permutation;
+	permutation.SHARC_PERMUTATION = SharcGICache::GetShadersPermutation(settings.sharc);
 
 	graphBuilder.TraceRays(RG_DEBUG_NAME("PT GI"),
-						   PTGIPSO::GetPermutation(SharcGICache::GetShadersPermutation(settings.sharc)),
+						   PTGIPSO::GetPermutation(permutation),
 						   resolution,
 						   rg::ShaderParams(shaderConstants, viewContext.cloudscapeProbesParams, viewContext.sharcCacheParams));
+
+	const ddgi::DDGIRenderSystem& ddgiRenderSystem = rendererInterface.GetRenderSystemChecked<ddgi::DDGIRenderSystem>();
+
+	graphBuilder.DispatchIndirect(RG_DEBUG_NAME("PT GI Fog In-Scattering"),
+								  PTGIFogInScatteringPSO::pso,
+								  fogIndirectArgs, offsetof(PTGIFogIndirectArgs, dispatchGroups),
+								  rg::ShaderParams(shaderConstants, viewContext.cloudscapeProbesParams, ddgiRenderSystem.GetDDGIGPUScene()));
 
 	viewContext.specularHitDistance = specularHitDist;
 }
@@ -754,7 +795,7 @@ void SpecularReflectionsRenderStage::OnRender(rg::RenderGraphBuilder& graphBuild
 
 		if (viewSpec.GetSettings().reflections.usePTGI)
 		{
-			pt_gi::Render(graphBuilder, rendererInterface, viewSpec);
+			pt_gi::Render(graphBuilder, rendererInterface, renderScene, viewSpec);
 		}
 		else
 		{

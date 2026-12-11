@@ -81,7 +81,7 @@ BEGIN_SHADER_STRUCT(BuildLightsGridConstants)
 	SHADER_STRUCT_FIELD(gfx::ConstTypedBufferRef<LocalLightGPUData>, localLights)
 	SHADER_STRUCT_FIELD(Uint32,                                      localLightsNum)
 	SHADER_STRUCT_FIELD(LightsGridCascades,                          cascades)
-	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<Uint16>,               rwCells)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<Uint32>,               rwCells)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<Uint16>,               rwNodes)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<Uint32>,               rwNodesCounter)
 END_SHADER_STRUCT();
@@ -343,7 +343,7 @@ static LightsInfo CreateLocalLightsData(rg::RenderGraphBuilder& graphBuilder, co
 		gpuLightData.shadowMapFirstFaceIdx = idxNone<Uint32>;
 
 		// Same bounding sphere as CreateLightBoundingSphere in LightingUtils.hlsli
-		const Real32 boundingSphereOffset = gpuLightData.halfAngleCos > 0.f ? gpuLightData.boundingSphereRadius : gpuLightData.range;
+		const Real32 boundingSphereOffset = std::min(gpuLightData.boundingSphereRadius, std::max(gpuLightData.halfAngleCos, 0.f) * gpuLightData.range);
 		const math::Vector3f boundingSphereCenter = gpuLightData.location + gpuLightData.direction * boundingSphereOffset;
 
 		const Real32 lightViewSpaceZ = getViewSpaceZ(gpuLightData);
@@ -562,7 +562,7 @@ LightsRenderSystem::LightsRenderSystem(lib::MemoryArena& arena, RenderScene& own
 	rdr::UploadDataToBuffer(lib::Ref(m_spotLightProxyVertices), 0u, reinterpret_cast<const Byte*>(spotLightProxyVertices.data()), spotLightProxyVertices.size() * sizeof(math::Vector3f));
 	rdr::UploadDataToBuffer(lib::Ref(m_pointLightProxyVertices), 0u, reinterpret_cast<const Byte*>(pointLightProxyVertices.data()), pointLightProxyVertices.size() * sizeof(math::Vector3f));
 
-	const rhi::BufferDefinition gridCellsDef(lights_grid_constants::cascadesNum * lights_grid_constants::cascadeCellsNum * sizeof(Uint16), lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst));
+	const rhi::BufferDefinition gridCellsDef(lights_grid_constants::setsNum * lights_grid_constants::cascadesNum * lights_grid_constants::cascadeCellsNum * sizeof(Uint32), lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst));
 	m_lightsGridCells = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("Lights Grid Cells"), gridCellsDef, rhi::EMemoryUsage::GPUOnly);
 
 	const rhi::BufferDefinition gridNodesDef(lights_grid_constants::nodesCapacity * sizeof(Uint16), lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst));
@@ -578,6 +578,7 @@ void LightsRenderSystem::UpdateGPUSceneData(const SceneUpdateContext& context, R
 	const RenderScene& scene = GetOwningScene();
 
 	const SizeType localLightsNum = scene.lighting.pointLights.GetNum() + scene.lighting.spotLights.GetNum();
+	SPT_CHECK(localLightsNum < lights_grid_constants::listEnd);
 
 	// Buffer is bound even if there are no local lights, so it can't be empty
 	const Uint64 localLightsDataSize = std::max<SizeType>(localLightsNum, 1u) * sizeof(rdr::HLSLStorage<LocalLightGPUData>);
@@ -626,6 +627,7 @@ void LightsRenderSystem::UpdateGPUSceneData(const SceneUpdateContext& context, R
 
 	SceneLightsData lightsData;
 	lightsData.heightFog                      = ParticipatingMediaViewRenderSystem::CreateHeightFogParams(scene.settings.fog);
+	lightsData.fogPhaseAnisotropy             = scene.settings.fog.phaseAnisotropy;
 	lightsData.localLightsNum                 = static_cast<Uint32>(localLightsNum);
 	lightsData.directionalLightsNum           = atmosphereSystem.GetAtmosphereParams().directionalLightsNum;
 	lightsData.localLights                    = m_sceneLocalLightsBuffer->GetFullView();
@@ -713,7 +715,7 @@ void LightsRenderSystem::BuildLightsGrid(rg::RenderGraphBuilder& graphBuilder)
 
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Build Lights Grid"),
 						  BuildLightsGridPSO::pso,
-						  math::Vector3u(lights_grid_constants::cascadeResXY, lights_grid_constants::cascadeResXY, lights_grid_constants::cascadeResZ * lights_grid_constants::cascadesNum),
+						  math::Vector3u(lights_grid_constants::cascadeResXY, lights_grid_constants::cascadeResXY, lights_grid_constants::cascadeResZ * lights_grid_constants::cascadesNum * lights_grid_constants::setsNum),
 						  shaderConstants);
 }
 

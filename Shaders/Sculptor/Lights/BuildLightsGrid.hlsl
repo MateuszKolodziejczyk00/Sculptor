@@ -13,7 +13,7 @@ struct CS_INPUT
 };
 
 
-bool DoesLightAffectCell(in uint lightIdx, in float3 cellMin, in float3 cellMax)
+bool DoesLightAffectCell(in uint setIdx, in uint lightIdx, in float3 cellMin, in float3 cellMax)
 {
 	if (lightIdx >= CONSTS->localLightsNum)
 	{
@@ -26,7 +26,9 @@ bool DoesLightAffectCell(in uint lightIdx, in float3 cellMin, in float3 cellMax)
 	float radius;
 	CreateLightBoundingSphere(light, OUT center, OUT radius);
 
-	return light.ContributesToDI() && Dist2(clamp(center, cellMin, cellMax), center) < Pow2(radius);
+	const bool isInSet = setIdx == LIGHTS_GRID_SET_DI ? light.ContributesToDI() : light.ContributesToScattering();
+
+	return isInSet && Dist2(clamp(center, cellMin, cellMax), center) < Pow2(radius);
 }
 
 
@@ -34,7 +36,8 @@ bool DoesLightAffectCell(in uint lightIdx, in float3 cellMin, in float3 cellMax)
 void BuildLightsGridCS(CS_INPUT input)
 {
 	const uint threadIdx  = input.localID.x;
-	const uint cascadeIdx = input.groupID.z / LightsGridCascadeRes.z;
+	const uint setIdx     = input.groupID.z / (LightsGridCascadeRes.z * LIGHTS_GRID_CASCADES_NUM);
+	const uint cascadeIdx = (input.groupID.z / LightsGridCascadeRes.z) % LIGHTS_GRID_CASCADES_NUM;
 	const uint3 coords    = uint3(input.groupID.xy, input.groupID.z % LightsGridCascadeRes.z);
 
 	float3 cellMin;
@@ -44,7 +47,7 @@ void BuildLightsGridCS(CS_INPUT input)
 	uint lightsNum = 0u;
 	for (uint chunkBegin = 0u; chunkBegin < CONSTS->localLightsNum; chunkBegin += 32u)
 	{
-		lightsNum += WaveActiveCountBits(DoesLightAffectCell(chunkBegin + threadIdx, cellMin, cellMax));
+		lightsNum += WaveActiveCountBits(DoesLightAffectCell(setIdx, chunkBegin + threadIdx, cellMin, cellMax));
 	}
 
 	// Node 0 is a shared empty list
@@ -61,7 +64,7 @@ void BuildLightsGridCS(CS_INPUT input)
 
 	if (WaveIsFirstLane())
 	{
-		CONSTS->rwCells.Store(GetLightsGridCellIdx(cascadeIdx, coords), uint16_t(firstNodeIdx));
+		CONSTS->rwCells.Store(GetLightsGridCellIdx(setIdx, cascadeIdx, coords), firstNodeIdx);
 	}
 
 	if (firstNodeIdx == 0u)
@@ -73,7 +76,7 @@ void BuildLightsGridCS(CS_INPUT input)
 	uint nodeIdx = firstNodeIdx;
 	for (uint writeChunkBegin = 0u; writeChunkBegin < CONSTS->localLightsNum; writeChunkBegin += 32u)
 	{
-		const bool affectsCell = DoesLightAffectCell(writeChunkBegin + threadIdx, cellMin, cellMax);
+		const bool affectsCell = DoesLightAffectCell(setIdx, writeChunkBegin + threadIdx, cellMin, cellMax);
 		if (affectsCell)
 		{
 			CONSTS->rwNodes.Store(nodeIdx + WavePrefixCountBits(affectsCell), uint16_t(writeChunkBegin + threadIdx));

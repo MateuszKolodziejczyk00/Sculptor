@@ -88,7 +88,7 @@ struct SceneTestSun
 		serializer.Serialize("Direction", direction);
 	}
 
-	Real32         illuminance = 120000.f; // lux at zenith
+	Real32         illuminance = 132000.f; // lux at zenith
 	math::Vector3f direction   = math::Vector3f(-0.5f, -0.3f, -1.7f);
 };
 
@@ -336,12 +336,12 @@ void SceneTest::InitializeScene()
 
 	{
 		rsc::DirectionalLightData directionalLightData;
-		directionalLightData.color                  = math::Vector3f(1.f, 0.956f, 0.839f);
+		directionalLightData.color                  = math::Vector3f(1.f, 0.825f, 0.707f);
 		directionalLightData.zenithIlluminance      = m_definition.sun.illuminance;
 		directionalLightData.direction              = m_definition.sun.direction.normalized();
 		directionalLightData.lightConeAngle         = 0.0046f;
 		directionalLightData.sunDiskAngleMultiplier = 3.8f;
-		directionalLightData.sunDiskEC              = 13.4f;
+		directionalLightData.sunDiskEC              = 11.4f;
 		m_world->GetRenderScene()->lighting.SetDirectionalLight(directionalLightData);
 	}
 

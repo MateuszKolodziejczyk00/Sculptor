@@ -26,23 +26,25 @@ float3 SampleCloudscapeIrradiance(in float3 location)
 	return PARAM_CloudscapeProbesParams->cloudscapeIrradianceProbes.SampleLevel(BindlessSamplers::LinearClampEdge(), uv, 0.f).xyz;
 }
 
+float3 SampleHeightFogInScatteringLUT(in float3 location, in float3 direction, in float distance)
+{
+	// Slice k stores scattering integrated up to k * (MAX_DST / SLICES), so slice 0 is distance 0
+	const float w = distance / HEIGHT_FOG_IN_SCATTERING_LUT_MAX_DST + 0.5f / HEIGHT_FOG_IN_SCATTERING_LUT_SLICES;
+
+	float2 heightFogInScatteringLUTUV;
+	heightFogInScatteringLUTUV.x = sqrt(saturate(location.z / HEIGHT_FOG_MAX_HEIGHT));
+	heightFogInScatteringLUTUV.y =  direction.z * 0.5f + 0.5f;
+	return PARAM_CloudscapeProbesParams->heightFogInScatteringLUT.SampleLevel(BindlessSamplers::LinearClampEdge(), float3(heightFogInScatteringLUTUV, w), 0);
+}
+
 float3 SampleCloudscapeInScattering(in float3 location, in float3 direction, in float distance)
 {
-	const float3 cloudscapeIrradiance = SampleCloudscapeIrradiance(location);
-
-	const float w = distance / FOG_SKY_IN_SCATTERING_LUT_MAX_DST;
-
-	float2 skyInScatteringLUTUV;
-	skyInScatteringLUTUV.x = saturate(location.z / HEIGHT_FOG_MAX_HEIGHT);
-	skyInScatteringLUTUV.y =  direction.z * 0.5f + 0.5f;
-	const float3 skyInScattering = PARAM_CloudscapeProbesParams->skyInScatteringLUT.SampleLevel(BindlessSamplers::LinearClampEdge(), float3(skyInScatteringLUTUV, w), 0);
-
-	return cloudscapeIrradiance * skyInScattering;
+	return SampleCloudscapeIrradiance(location) * SampleHeightFogInScatteringLUT(location, direction, distance);
 }
 
 float3 SampleCloudscapeInScattering(in float3 location, in float3 direction)
 {
-	return SampleCloudscapeInScattering(location, direction, FOG_SKY_IN_SCATTERING_LUT_MAX_DST);
+	return SampleCloudscapeInScattering(location, direction, HEIGHT_FOG_IN_SCATTERING_LUT_MAX_DST);
 }
 
 struct CloudscapeSample

@@ -8,7 +8,9 @@
 
 
 static const float HEIGHT_FOG_MAX_HEIGHT             = 1330.f; // Maximum height for height-based fog, in meters
-static const float FOG_SKY_IN_SCATTERING_LUT_MAX_DST = 2000.f;
+static const float HEIGHT_FOG_IN_SCATTERING_LUT_MAX_DST = 2000.f;
+// Must match depth of the LUT created in VolumetricCloudsRenderer.cpp
+static const uint  HEIGHT_FOG_IN_SCATTERING_LUT_SLICES  = 32u;
 
 
 float4 ComputeScatteringAndExtinction(in float3 fogAlbedo, in float fogExtinction, in float fogDensity)
@@ -49,7 +51,14 @@ float3 ClipVolumetricFogSegmentEndLocation(in float3 start, inout float3 end, in
 }
 
 
-// This function currently absorbs too much energy. It assumes that fog only absorbs lighting, without any scattering, which is clearly wrong but I guess better than nothing :)
+float SampleFogScatteringDistance(in HeightFogParams fogParams, in float3 rayOrigin, in float rayLength, in float random)
+{
+	const float extinction = max(fogParams.extinction * EvaluateHeightFogDensityAtLocation(fogParams, rayOrigin), 1e-5f);
+	const float maxCDF = 1.f - exp(-extinction * rayLength);
+	return min(-log(1.f - random * maxCDF) / extinction, rayLength);
+}
+
+
 float EvaluateHeightBasedTransmittanceForSegment(in HeightFogParams fogParams, in float3 start, in float3 end)
 {
 	float3 segment = end - start;

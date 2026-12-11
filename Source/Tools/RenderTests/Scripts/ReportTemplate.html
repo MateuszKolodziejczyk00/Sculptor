@@ -52,8 +52,7 @@ tr.selected { background: var(--row-hover); box-shadow: inset 3px 0 0 var(--acce
 .worse { color: var(--fail); } .better { color: var(--pass); }
 .warn { color: var(--warn); }
 .muted { color: var(--muted); }
-.detail-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
-@media (max-width: 1100px) { .detail-grid { grid-template-columns: minmax(0, 1fr); } }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
 .tabs button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 5px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }
 .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -174,7 +173,12 @@ details.panel > summary h2 { display: inline; margin: 0; }
 			<div class="panel">
 				<h2 id="chartTitle">GPU frame time history</h2>
 				<svg class="chart" id="historyChart"></svg>
-				<p class="hint">Runs on the same machine, config, mode and ray tracing setting. Click a point to select that run. Click a pass below to chart it.</p>
+				<p class="hint">Runs on the same machine, config, mode and ray tracing setting. Click a point to select that run. Click a pass below to chart its history next to it.</p>
+			</div>
+			<div class="panel" id="scopeHistoryPanel" hidden>
+				<h2 id="scopeChartTitle"></h2>
+				<svg class="chart" id="scopeHistoryChart"></svg>
+				<p class="hint">Selected pass in the same runs as the frame history. Click a point to select that run.</p>
 			</div>
 			<div class="panel">
 				<h2 id="samplesTitle">GPU frame samples</h2>
@@ -469,14 +473,20 @@ function valueAxis(vals, W, H, L, R, T, B, zeroBased = false) {
 	return { y, grid };
 }
 
-function renderHistoryChart() {
+function renderHistoryCharts() {
+	renderHistoryChart("historyChart", "chartTitle", "GPU Frame");
+	$("scopeHistoryPanel").hidden = state.scope === "GPU Frame";
+	if (state.scope !== "GPU Frame") renderHistoryChart("scopeHistoryChart", "scopeChartTitle", state.scope);
+}
+
+function renderHistoryChart(svgId, titleId, path) {
 	const name = state.test, run = currentRun();
 	const points = runs.map((r, i) => ({ r, i })).filter(({ r }) => comparable(r, run) && r.Tests[name] && r.Tests[name].Perf)
-		.map(({ r, i }) => ({ i, id: r.Id, label: r.Label, s: scopeStats(r.Tests[name].Perf, state.scope) })).filter(p => p.s)
+		.map(({ r, i }) => ({ i, id: r.Id, label: r.Label, s: scopeStats(r.Tests[name].Perf, path) })).filter(p => p.s)
 		.map(p => ({ ...p, v: p.s.Ms }));
 
-	$("chartTitle").textContent = `${scopeLabel()} time history (ms, median line, min–P90 band)`;
-	const svg = $("historyChart");
+	$(titleId).textContent = `${path === "GPU Frame" ? "GPU frame" : path.split("/").pop()} time history (ms, median line, min–P90 band)`;
+	const svg = $(svgId);
 	const W = svg.clientWidth || 600, H = 220, L = 48, R = 12, T = 12, B = 28;
 	svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
 	if (!points.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">No data</text>`; return; }
@@ -693,7 +703,7 @@ function renderPassTable() {
 
 function selectScope(path) {
 	state.scope = path;
-	renderHistoryChart();
+	renderHistoryCharts();
 	renderSamplesChart();
 	renderFlameChart();
 	renderMemoryChart();
@@ -851,7 +861,7 @@ function render() {
 		$("testCommand").textContent = command || "";
 		renderImages();
 		renderSettings();
-		renderHistoryChart();
+		renderHistoryCharts();
 		renderSamplesChart();
 		renderFlameChart();
 		renderMemoryChart();
@@ -901,7 +911,7 @@ $("passTable").onmousemove = e => {
 };
 $("passTable").onmouseleave = () => { $("passPopup").hidden = true; };
 window.addEventListener("scroll", () => { $("passPopup").hidden = true; $("memoryPopup").hidden = true; $("flamePopup").hidden = true; });
-window.addEventListener("resize", () => { if (state.test) { renderHistoryChart(); renderSamplesChart(); renderFlameChart(); renderMemoryChart(); } });
+window.addEventListener("resize", () => { if (state.test) { renderHistoryCharts(); renderSamplesChart(); renderFlameChart(); renderMemoryChart(); } });
 render();
 </script>
 </body>
