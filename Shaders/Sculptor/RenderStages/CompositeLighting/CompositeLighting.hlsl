@@ -57,7 +57,7 @@ float3 ComputeAtmosphereLuminance(in uint2 coords, in float2 uv, in float2 pixel
 
 		if (rayLightDot > minRayLightDot)
 		{
-			float3 transmittance = GetTransmittanceFromLUT(*CONSTS->atmosphereParams->atmosphereParams, CONSTS->atmosphereParams->transmittanceLUT, BindlessSamplers::LinearClampEdge(), viewLocation, lightDirection);
+			float3 transmittance = GetTransmittanceFromLUT(*CONSTS->atmosphereParams->atmosphereParams, CONSTS->atmosphereParams->transmittanceLUT, BindlessSamplers::LinearClampEdge(), viewLocation, rayDirection);
 
 			const Sphere groundSphere = Sphere::Create(ZERO_VECTOR, CONSTS->atmosphereParams->atmosphereParams->groundRadiusMM);
 			if(Ray::Create(viewLocation, rayDirection).IntersectSphere(groundSphere).IsValid())

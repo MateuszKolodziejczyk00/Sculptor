@@ -160,10 +160,12 @@ struct OpaqueClosure : IClosure
 	static float RoughnessDeltaThreshold = 0.01f;
 	static float RoughnessNoResamplingThreshold = 0.1f;
 
-	static float minRoughness = 0.01f;
+	static float minRoughness = 0.045f;
 
 	static BRDFLobes Evaluate<let allowDeltaBRDF : bool, TLightShape : ILightShape>(in ShadedSurface surface, in float3 viewDir, in TLightShape lightShape)
 	{
+		const bool isDelta = allowDeltaBRDF && surface.roughness < RoughnessDeltaThreshold;
+
 		surface.roughness          = max(surface.roughness, minRoughness);
 		surface.clearCoatRoughness = max(surface.clearCoatRoughness, minRoughness);
 
@@ -171,7 +173,7 @@ struct OpaqueClosure : IClosure
 		const LobeVectors    diffuseVectors  = LobeVectors(surface, surfaceVectors, lightShape.GetLightDir());
 		const LobeVectors    specularVectors = lightShape.ComputeSpecularLobeVectors(surface, surfaceVectors);
 
-		if (allowDeltaBRDF && surface.roughness < RoughnessDeltaThreshold)
+		if (isDelta)
 		{
 			const float3 f = brdf_utils::F_Schlick(surface.f0, specularVectors.VoH);
 
@@ -209,7 +211,8 @@ struct OpaqueClosure : IClosure
 
 	static ShadingSample Sample(in ShadedSurface surface, in float3 viewDir, inout RngState rng)
 	{
-		surface.roughness          = max(surface.roughness, minRoughness);
+		// Roughness below RoughnessDeltaThreshold isn't clamped, it's sampled as delta lobe
+		surface.roughness          = surface.roughness < RoughnessDeltaThreshold ? surface.roughness : max(surface.roughness, minRoughness);
 		surface.clearCoatRoughness = max(surface.clearCoatRoughness, minRoughness);
 
 		float3 direction;

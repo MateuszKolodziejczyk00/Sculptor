@@ -37,6 +37,8 @@ void GenerateGGXDirectionalAlbedoFresnelCS(CS_INPUT input)
 	surface.clearCoatWeight    = 0.f;
 	surface.clearCoatRoughness = 0.f;
 
+	const SurfaceVectors surfaceVectors = SurfaceVectors(surface, viewDir);
+
 	float samplesSum = 0.f;
 
 	const uint numSamples = 10000u;
@@ -46,12 +48,12 @@ void GenerateGGXDirectionalAlbedoFresnelCS(CS_INPUT input)
 
 		const ShadingSample sample = SpecularBRDF::Sample(normal, roughness, viewDir, rnd);
 
-		const ShadingVectors shadingVectors = { viewDir, sample.direction, normal };
+		const LobeVectors lobeVectors = LobeVectors(surface, surfaceVectors, sample.direction);
 
-		if (shadingVectors.NoL > 0.f)
+		if (lobeVectors.NoL > 0.f)
 		{
 			float3 specularThroughput;
-			const float brdf = SpecularBRDF::Evaluate(surface, shadingVectors, OUT specularThroughput).x * shadingVectors.NoL;
+			const float brdf = SpecularBRDF::Evaluate(surface, surfaceVectors, lobeVectors, OUT specularThroughput).x * lobeVectors.NoL;
 
 			samplesSum += brdf / sample.pdf;
 		}

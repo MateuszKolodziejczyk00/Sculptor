@@ -96,12 +96,13 @@ MultiScatteringResult ComputeMultiScatteringValues(in float3 location, in float3
 
 			if(groundDist > 0.f)
 			{
-				float3 hitLocation = ray.origin + ray.direction * groundDist;
-				if(dot(hitLocation, sunDirection) > 0.f)
+				const float3 groundNormal = normalize(ray.origin + ray.direction * groundDist);
+				const float NdotL = dot(groundNormal, sunDirection);
+				if(NdotL > 0.f)
 				{
-					hitLocation = normalize(hitLocation) * PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams->groundRadiusMM;
+					const float3 hitLocation = groundNormal * PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams->groundRadiusMM;
 					const float3 sunTransmittanceToGround = GetTransmittanceFromLUT(*PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams, PARAMS_RENDER_MULTI_SCATTERING_LUT->transmittanceLUT, BindlessSamplers::LinearClampEdge(), hitLocation, sunDirection);
-					luminance += transmittance * PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams->groundAlbedo * sunTransmittanceToGround;
+					luminance += transmittance * PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams->groundAlbedo * sunTransmittanceToGround * NdotL * INV_PI;
 				}
 			}
 

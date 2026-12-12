@@ -207,16 +207,9 @@ void CreateLightBoundingSphere(const LocalLightInterface light, out float3 cente
 	}
 	else if (light.IsSpotLight())
 	{
-		if (light.halfAngleCos > 0.f)
-		{
-			center = light.location + light.direction * light.boundingSphereRadius;
-			radius = light.boundingSphereRadius;
-		}
-		else
-		{
-			center = light.location + light.direction * light.range;
-			radius = light.boundingSphereRadius;
-		}
+		// https://bartwronski.com/2017/04/13/cull-that-cone/
+		center = light.location + light.direction * min(light.boundingSphereRadius, max(light.halfAngleCos, 0.f) * light.range);
+		radius = light.boundingSphereRadius;
 	}
 	else
 	{

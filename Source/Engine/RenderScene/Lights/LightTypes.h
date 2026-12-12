@@ -157,14 +157,19 @@ public:
 		const Real32 innerAngleCos = std::cos(innerAngleRadians);
 		const Real32 outerAngleCos = std::cos(outerAngleRadians);
 
+		// https://bartwronski.com/2017/04/13/cull-that-cone/
 		Real32 boundingSphereRadius;
 		if (lightData.outerHalfAngle < 45.f)
 		{
-			boundingSphereRadius = lightData.range  / (2.f * outerAngleCos * outerAngleCos);
+			boundingSphereRadius = lightData.range / (2.f * outerAngleCos);
+		}
+		else if (lightData.outerHalfAngle < 90.f)
+		{
+			boundingSphereRadius = lightData.range * std::sin(outerAngleRadians);
 		}
 		else
 		{
-			boundingSphereRadius = lightData.range * std::tan(outerAngleRadians);
+			boundingSphereRadius = lightData.range;
 		}
 
 		LocalLightGPUData gpuData;
