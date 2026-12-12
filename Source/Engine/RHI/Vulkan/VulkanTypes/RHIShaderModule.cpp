@@ -36,6 +36,13 @@ void RHIShaderModule::InitializeRHI(const rhi::ShaderModuleDefinition& definitio
 	m_entryPoint		= "main";
 
 	SPT_VK_CHECK(vkCreateShaderModule(VulkanRHI::GetDeviceHandle(), &moduleInfo, VulkanRHI::GetAllocationCallbacks(), &m_handle))
+
+#if SPT_ENABLE_GPU_CRASH_DUMPS
+	if (VulkanRHI::GetSettings().AreGPUCrashDumpsEnabled())
+	{
+		GPUCrashTracker::RegisterShaderBinary(definition.binary.data(), definition.binary.size());
+	}
+#endif // SPT_ENABLE_GPU_CRASH_DUMPS
 }
 
 void RHIShaderModule::ReleaseRHI()

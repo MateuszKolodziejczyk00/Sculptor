@@ -3,6 +3,8 @@
 #include "Engine.h"
 
 #if SPT_ENABLE_NSIGHT_AFTERMATH
+#include "Vulkan/VulkanCore.h"
+#include <vulkan/vulkan.h> // defines VULKAN_H_ (volk includes only vulkan_core.h), required by SPIR-V parts of Aftermath API
 #include "GFSDK_Aftermath_GpuCrashDump.h"
 #include "GFSDK_Aftermath_GpuCrashDumpDecoding.h"
 #endif // SPT_ENABLE_NSIGHT_AFTERMATH
@@ -82,16 +84,36 @@ public:
 
     void ResolveMarker(const void* marker, void* userData, void** resolvedMarkerData, Uint32* markerSize);
 
+    void RegisterShaderBinary(lib::Span<const Byte> binary);
+
+    // Called by decoder during GPUCrashDump (lock is already held)
+    void LookupShaderDebugInfo(const GFSDK_Aftermath_ShaderDebugInfoIdentifier& identifier, PFN_GFSDK_Aftermath_SetData setShaderDebugInfo) const;
+    void LookupShaderBinary(const GFSDK_Aftermath_ShaderBinaryHash& hash, PFN_GFSDK_Aftermath_SetData setShaderBinary) const;
+
 private:
 
     lib::String GenerateDumpFileNameWithoutExtension() const;
 
     void WriteShaderDebugInformationToFile(GFSDK_Aftermath_ShaderDebugInfoIdentifier identifier, const void* shaderDebugInfo, const Uint32 shaderDebugInfoSize) const;
 
+    void WriteShaderBinaryToFile(GFSDK_Aftermath_ShaderBinaryHash hash, lib::Span<const Byte> binary) const;
+
     mutable lib::Lock m_lock;
 
     lib::HashMap<GFSDK_Aftermath_ShaderDebugInfoIdentifier, lib::DynamicArray<Uint8>> m_shaderDebugInfo;
+
+    lib::HashMap<Uint64, lib::DynamicArray<Byte>> m_shaderBinaries;
 };
+
+static void ShaderDebugInfoLookupCallback(const GFSDK_Aftermath_ShaderDebugInfoIdentifier* identifier, PFN_GFSDK_Aftermath_SetData setShaderDebugInfo, void* userData)
+{
+    reinterpret_cast<const GPUCrashTrackerInstance*>(userData)->LookupShaderDebugInfo(*identifier, setShaderDebugInfo);
+}
+
+static void ShaderLookupCallback(const GFSDK_Aftermath_ShaderBinaryHash* shaderHash, PFN_GFSDK_Aftermath_SetData setShaderBinary, void* userData)
+{
+    reinterpret_cast<const GPUCrashTrackerInstance*>(userData)->LookupShaderBinary(*shaderHash, setShaderBinary);
+}
 
 void GPUCrashTrackerInstance::GPUCrashDump(const void* gpuCrashDump, const Uint32 gpuCrashDumpSize)
 {
@@ -173,10 +195,10 @@ void GPUCrashTrackerInstance::GPUCrashDump(const void* gpuCrashDump, const Uint3
     AFTERMATH_CHECK(GFSDK_Aftermath_GpuCrashDump_GenerateJSON(decoder,
                                                               GFSDK_Aftermath_GpuCrashDumpDecoderFlags_ALL_INFO,
                                                               GFSDK_Aftermath_GpuCrashDumpFormatterFlags_NONE,
+                                                              &ShaderDebugInfoLookupCallback,
+                                                              &ShaderLookupCallback,
                                                               nullptr,
-                                                              nullptr,
-                                                              nullptr,
-                                                              nullptr,
+                                                              this,
                                                               &jsonSize));
     // Step 2: Allocate a buffer and fetch the generated JSON.
     lib::DynamicArray<char> json(jsonSize);
@@ -258,6 +280,54 @@ void GPUCrashTrackerInstance::ResolveMarker(const void* marker, void* userData, 
     *markerSize = static_cast<Uint32>(markerString.GetSize());
 }
 
+void GPUCrashTrackerInstance::RegisterShaderBinary(lib::Span<const Byte> binary)
+{
+    SPT_PROFILER_FUNCTION();
+
+    GFSDK_Aftermath_SpirvCode spirv{};
+    spirv.pData = const_cast<Byte*>(binary.data());
+    spirv.size  = static_cast<Uint32>(binary.size());
+
+    GFSDK_Aftermath_ShaderBinaryHash hash{};
+    AFTERMATH_CHECK(GFSDK_Aftermath_GetShaderHashSpirv(GFSDK_Aftermath_Version_API, &spirv, &hash));
+
+    const lib::LockGuard guard(m_lock);
+
+    m_shaderBinaries.try_emplace(hash.hash, binary.begin(), binary.end());
+}
+
+void GPUCrashTrackerInstance::LookupShaderDebugInfo(const GFSDK_Aftermath_ShaderDebugInfoIdentifier& identifier, PFN_GFSDK_Aftermath_SetData setShaderDebugInfo) const
+{
+    const auto it = m_shaderDebugInfo.find(identifier);
+    if (it != m_shaderDebugInfo.end())
+    {
+        setShaderDebugInfo(it->second.data(), static_cast<Uint32>(it->second.size()));
+    }
+}
+
+void GPUCrashTrackerInstance::LookupShaderBinary(const GFSDK_Aftermath_ShaderBinaryHash& hash, PFN_GFSDK_Aftermath_SetData setShaderBinary) const
+{
+    // Shaders not created through RHI (f.e. driver or DLSS internal) are not registered
+    const auto it = m_shaderBinaries.find(hash.hash);
+    if (it != m_shaderBinaries.end())
+    {
+        WriteShaderBinaryToFile(hash, it->second);
+        setShaderBinary(it->second.data(), static_cast<Uint32>(it->second.size()));
+    }
+}
+
+void GPUCrashTrackerInstance::WriteShaderBinaryToFile(GFSDK_Aftermath_ShaderBinaryHash hash, lib::Span<const Byte> binary) const
+{
+    const lib::String filePath = (engn::GetEngine().GetPaths().gpuCrashDumpsPath / (lib::String("shader-") + std::to_string(hash) + ".spv")).generic_string();
+
+    std::ofstream stream = lib::File::OpenOutputStream(filePath, lib::Flags(lib::EFileOpenFlags::Binary, lib::EFileOpenFlags::DiscardContent, lib::EFileOpenFlags::ForceCreate));
+    if (stream)
+    {
+        stream.write(reinterpret_cast<const char*>(binary.data()), binary.size());
+        stream.close();
+    }
+}
+
 void GPUCrashTrackerInstance::WriteShaderDebugInformationToFile(GFSDK_Aftermath_ShaderDebugInfoIdentifier identifier, const void* shaderDebugInfo, const Uint32 shaderDebugInfoSize) const
 {
     const lib::String filePath = (engn::GetEngine().GetPaths().gpuCrashDumpsPath / (lib::String("shader-") + std::to_string(identifier) + ".nvdbg")).generic_string();
@@ -316,6 +386,13 @@ void GPUCrashTracker::EnableGPUCrashDumps()
 																			  &trackerInstnace);
 
 	SPT_CHECK(result == GFSDK_Aftermath_Result_Success);
+#endif // SPT_ENABLE_NSIGHT_AFTERMATH
+}
+
+void GPUCrashTracker::RegisterShaderBinary(const Byte* binary, SizeType size)
+{
+#if SPT_ENABLE_NSIGHT_AFTERMATH
+	trackerInstnace.RegisterShaderBinary(lib::Span<const Byte>(binary, size));
 #endif // SPT_ENABLE_NSIGHT_AFTERMATH
 }
 
