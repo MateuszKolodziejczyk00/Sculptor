@@ -366,6 +366,7 @@ Shaders/Sharc/**
 DDC/**
 Tests/DDC/**
 Tests/GoldenImages/Goldens/
+Tests/GoldenImages/Scenes/Private/
 
 compile_commands.json
 .clangd

@@ -75,10 +75,11 @@ def Git(*args):
 
 def DiscoverTests(pattern):
     tests = {}
-    for fileName in sorted(os.listdir(SCENE_TESTS_DIR)):
-        name, ext = os.path.splitext(fileName)
-        if ext == ".json" and fnmatch.fnmatch(name, pattern):
-            tests[name] = os.path.join(SCENE_TESTS_DIR, fileName)
+    for testsDir in (SCENE_TESTS_DIR, os.path.join(SCENE_TESTS_DIR, "Private")):
+        for fileName in sorted(os.listdir(testsDir)) if os.path.isdir(testsDir) else []:
+            name, ext = os.path.splitext(fileName)
+            if ext == ".json" and fnmatch.fnmatch(name, pattern):
+                tests[name] = os.path.join(testsDir, fileName)
     return tests
 
 
