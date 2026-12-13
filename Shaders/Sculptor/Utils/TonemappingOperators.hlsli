@@ -65,7 +65,6 @@ float3 ACESFitted(float3 color)
 
     color = mul(ACESOutputMat, color);
 
-    // Clamp to [0, 1]
     color = saturate(color);
 
     return color;
@@ -111,4 +110,87 @@ float GTTonemapper(float x) {
 	float w1_x = 1 - w0_x - w2_x;
 	float f_x = T_x * w0_x + L_x * w1_x + S_x * w2_x;
 	return f_x;
+}
+
+
+// AgX by Troy Sobotka, polynomial sigmoid fit and matrices from https://iolite-engine.com/blog_posts/minimal_agx_implementation
+// Input: linear Rec.709, output: linear Rec.709 [0, 1]
+float3 AgX(float3 color)
+{
+	// Inset primaries (row vector convention)
+	const float3x3 insetMatrix = float3x3(
+		0.842479062253094f,  0.0423282422610123f, 0.0423756549057051f,
+		0.0784335999999992f, 0.878468636469772f,  0.0784336f,
+		0.0792237451477643f, 0.0791661274605434f, 0.879142973793104f);
+
+	const float3x3 outsetMatrix = float3x3(
+		1.19687900512017f,   -0.0528968517574562f, -0.0529716355144438f,
+		-0.0980208811401368f, 1.15190312990417f,   -0.0980434501171241f,
+		-0.0990297440797205f, -0.0989611768448433f, 1.15107367264116f);
+
+	// log2 encoding over [-10, +6.5] stops around middle gray 0.18
+	const float minEV = -12.47393f;
+	const float maxEV = 4.026069f;
+
+	// Input transform (inset)
+	float3 x = mul(max(color, 0.f), insetMatrix);
+
+	// Log2 space encoding
+	x = (clamp(log2(max(x, 1e-10f)), minEV, maxEV) - minEV) / (maxEV - minEV);
+
+	// Apply sigmoid function approximation
+	const float3 x2 = x * x;
+	const float3 x4 = x2 * x2;
+	x = 15.5f * x4 * x2 - 40.14f * x4 * x + 31.96f * x4 - 6.868f * x2 * x + 0.4298f * x2 + 0.1191f * x - 0.00232f;
+
+	// Inverse input transform (outset) and
+	// sRGB IEC 61966-2-1 2.2 Exponent Reference EOTF Display
+	// NOTE: We're linearizing the output here. Comment/adjust when
+	// *not* using a sRGB render target
+	return pow(saturate(mul(x, outsetMatrix)), 2.2f);
+}
+
+
+// Khronos PBR Neutral: https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral
+// Input: linear Rec.709, output: linear Rec.709 [0, 1]
+float3 PBRNeutral(float3 color)
+{
+	const float startCompression = 0.8f - 0.04f;
+	const float desaturation = 0.15f;
+
+	const float x = MinComponent(color);
+	const float offset = x < 0.08f ? x - 6.25f * x * x : 0.04f;
+	color -= offset;
+
+	const float peak = MaxComponent(color);
+	if (peak < startCompression)
+	{
+		return color;
+	}
+
+	const float d = 1.f - startCompression;
+	const float newPeak = 1.f - d * d / (peak + d - startCompression);
+	color *= newPeak / peak;
+
+	const float g = 1.f - 1.f / (desaturation * (peak - newPeak) + 1.f);
+	return lerp(color, newPeak, g);
+}
+
+
+// Hable 2010, "Filmic Tonemapping Operators" (Uncharted 2)
+// Input: linear Rec.709, output: linear Rec.709 [0, 1]
+float3 Hable(float3 color)
+{
+	const float A = 0.15f;
+	const float B = 0.50f;
+	const float C = 0.10f;
+	const float D = 0.20f;
+	const float E = 0.02f;
+	const float F = 0.30f;
+	const float3 W = 11.2f;
+
+	const float3 x = max(color, 0.f);
+	const float3 curve      = (x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F) - E / F;
+	const float3 whiteScale = (W * (A * W + C * B) + D * E) / (W * (A * W + B) + D * F) - E / F;
+	return saturate(curve / whiteScale);
 }

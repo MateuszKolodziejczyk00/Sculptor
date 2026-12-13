@@ -56,6 +56,8 @@ tr.selected { background: var(--row-hover); box-shadow: inset 3px 0 0 var(--acce
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
 .tabs button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 5px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }
 .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tabs button:disabled { opacity: .4; cursor: default; }
+.run-switch { align-items: center; }
 .viewer { --x: 50%; --y: 50%; position: relative; width: 100%; background: #000; border-radius: 6px; overflow: hidden; user-select: none; }
 .viewer img { display: block; width: 100%; height: auto; }
 .viewer .layer { position: absolute; inset: 0; height: 100%; }
@@ -90,6 +92,7 @@ tr.selected { background: var(--row-hover); box-shadow: inset 3px 0 0 var(--acce
 .chart .flame-node { stroke: var(--panel); stroke-width: 1; }
 .chart .flame-node.selected { stroke: var(--accent); stroke-width: 2; }
 .chart text.flame-label { fill: var(--text); pointer-events: none; }
+.chart text.dot-label { pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
 .resources { max-height: 360px; overflow-y: auto; }
 .resources th { position: sticky; top: 0; background: var(--panel); }
 .legend { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
@@ -159,6 +162,7 @@ details.panel > summary h2 { display: inline; margin: 0; }
 		<div class="panel">
 			<h2 id="detailTitle"></h2>
 			<div class="command" id="testCommandRow"><code id="testCommand"></code><button id="copyCommand">Copy</button></div>
+			<div class="tabs run-switch"><button id="prevRun"></button><select id="imageRunSelect"></select><button id="nextRun"></button><span class="hint" style="margin:0">← / → keys switch run</span></div>
 			<div class="tabs" id="imageTabs"></div>
 			<div id="imageViewer"></div>
 			<div class="flip-stats" id="flipStats"></div>
@@ -390,16 +394,30 @@ function renderImages() {
 	const hasGolden = hasResult && r.ImageStatus !== "NoGolden";
 	const hasFlip = hasGolden && !!r.Flip;
 
-	const modes = [["split", "Split", hasFlip], ["result", "Result", hasResult], ["golden", "Golden", hasGolden], ["flip", "FLIP error", hasFlip], ["diff", "Changed pixels", hasFlip]].filter(m => m[2]);
-	if (!modes.some(m => m[0] === state.imageMode)) state.imageMode = modes.length ? modes[0][0] : null;
+	// Runs with this test, to switch them without leaving the image
+	const testRuns = runs.map((run, i) => ({ run, i })).filter(t => t.run.Tests[name]);
+	const pos = testRuns.findIndex(t => t.i === state.runIdx);
+	const setRunButton = (button, t, text) => { button.disabled = !t; button.dataset.idx = t?.i ?? ""; button.textContent = text(t ? t.run.Label || t.run.Id : ""); };
+	setRunButton($("prevRun"), testRuns[pos - 1], s => `◀ ${s}`);
+	setRunButton($("nextRun"), testRuns[pos + 1], s => `${s} ▶`);
+	$("imageRunSelect").innerHTML = testRuns.map(t => `<option value="${t.i}">${esc(t.run.Id)}${t.run.Label ? " · " + esc(t.run.Label) : ""} · ${esc(t.run.Mode)}</option>`).reverse().join("");
+	$("imageRunSelect").value = state.runIdx;
 
-	$("imageTabs").innerHTML = modes.map(([m, label]) => `<button data-mode="${m}" class="${m === state.imageMode ? "active" : ""}">${label}</button>`).join("");
+	// Requested mode is kept when a run lacks it, so it comes back when switching to a run that has it
+	const modes = [["split", "Split", hasFlip], ["result", "Result", hasResult], ["golden", "Golden", hasGolden], ["flip", "FLIP error", hasFlip], ["diff", "Changed pixels", hasFlip]].filter(m => m[2]);
+	const mode = modes.some(m => m[0] === state.imageMode) ? state.imageMode : modes[0]?.[0];
+
+	$("imageTabs").innerHTML = modes.map(([m, label]) => `<button data-mode="${m}" class="${m === mode ? "active" : ""}">${label}</button>`).join("");
 	for (const b of $("imageTabs").querySelectorAll("button")) b.onclick = () => { state.imageMode = b.dataset.mode; renderImages(); };
 
-	const viewer = $("imageViewer");
-	if (!state.imageMode) {
+	// Same layout only swaps sources, so the previous image stays visible until the new one loads (no flicker when switching runs)
+	const viewer = $("imageViewer"), sameLayout = mode && viewer.dataset.mode === mode;
+	viewer.dataset.mode = mode ?? "";
+	if (sameLayout) {
+		for (const img of viewer.querySelectorAll("img")) img.src = imagePath(name, img.getAttribute("src").split("/").pop());
+	} else if (!mode) {
 		viewer.innerHTML = `<div class="empty">No image: test ${esc(r.ImageStatus)}</div>`;
-	} else if (state.imageMode === "split") {
+	} else if (mode === "split") {
 		viewer.innerHTML = `<div class="viewer" id="split">
 			<img class="q-result" src="${imagePath(name, "Result.png")}" alt="Result">
 			<img class="layer q-golden" src="${imagePath(name, "Golden.png")}" alt="Golden">
@@ -417,7 +435,7 @@ function renderImages() {
 		split.addEventListener("mousemove", move);
 		split.addEventListener("touchmove", move, { passive: true });
 	} else {
-		const file = { result: "Result.png", golden: "Golden.png", flip: "Flip.png", diff: "Diff.png" }[state.imageMode];
+		const file = { result: "Result.png", golden: "Golden.png", flip: "Flip.png", diff: "Diff.png" }[mode];
 		viewer.innerHTML = `<div class="viewer"><img src="${imagePath(name, file)}" alt="${file}"></div>`;
 	}
 
@@ -487,11 +505,18 @@ function renderHistoryChart(svgId, titleId, path) {
 
 	$(titleId).textContent = `${path === "GPU Frame" ? "GPU frame" : path.split("/").pop()} time history (ms, median line, min–P90 band)`;
 	const svg = $(svgId);
-	const W = svg.clientWidth || 600, H = 220, L = 48, R = 12, T = 12, B = 28;
-	svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-	if (!points.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">No data</text>`; return; }
+	const W = svg.clientWidth || 600, L = 48, R = 12, B = 28, plotH = 168;
+	if (!points.length) { svg.setAttribute("viewBox", `0 0 ${W} 220`); svg.style.height = ""; svg.innerHTML = `<text x="${W / 2}" y="110" text-anchor="middle">No data</text>`; return; }
 
-	const { y, grid } = valueAxis(points.flatMap(p => [p.s.MinMs, p.v, p.s.P90Ms]).filter(v => v != null), W, H, L, R, T, B);
+	// Labels go up vertically from their dots: the top margin grows until every label fits above its dot, the plot keeps its height
+	const vals = points.flatMap(p => [p.s.MinMs, p.v, p.s.P90Ms]).filter(v => v != null);
+	const plotY = valueAxis(vals, W, plotH + B, L, R, 0, B).y, measure = document.createElement("canvas").getContext("2d");
+	measure.font = `11px ${getComputedStyle(svg).fontFamily}`;
+	const T = Math.max(12, ...points.map(p => p.label ? measure.measureText(p.label).width + 15 - plotY(p.v) : 0)), H = T + plotH + B;
+	svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+	svg.style.height = `${H}px`;
+
+	const { y, grid } = valueAxis(vals, W, H, L, R, T, B);
 	const x = k => points.length === 1 ? (L + W - R) / 2 : L + k * (W - L - R) / (points.length - 1);
 
 	let out = grid;
@@ -501,6 +526,7 @@ function renderHistoryChart(svgId, titleId, path) {
 	points.forEach((p, k) => {
 		const cls = p.i === state.runIdx ? "current" : (p.id === state.compare ? "compare" : "");
 		out += `<circle class="dot ${cls}" data-idx="${p.i}" cx="${x(k)}" cy="${y(p.v)}" r="4.5"><title>${esc(p.id)}${p.label ? " · " + esc(p.label) : ""}\nmin ${fmtMs(p.s.MinMs)} · median ${fmtMs(p.v)} · P90 ${fmtMs(p.s.P90Ms)} ms</title></circle>`;
+		if (p.label) out += `<text class="dot-label" transform="translate(${x(k)},${y(p.v) - 9}) rotate(-90)" dy="0.35em">${esc(p.label)}</text>`;
 	});
 	const first = points[0].id.slice(0, 10), last = points[points.length - 1].id.slice(0, 10);
 	out += `<text x="${L}" y="${H - 8}">${esc(first)}</text><text x="${W - R}" y="${H - 8}" text-anchor="end">${esc(last)}</text>`;
@@ -872,6 +898,15 @@ function render() {
 
 $("runSelect").onchange = e => { state.runIdx = +e.target.value; render(); };
 $("compareSelect").onchange = e => { state.compare = e.target.value; render(); };
+$("prevRun").onclick = $("nextRun").onclick = e => { state.runIdx = +e.currentTarget.dataset.idx; render(); };
+// Blurred so arrow keys go back to switching runs
+$("imageRunSelect").onchange = e => { state.runIdx = +e.target.value; e.target.blur(); render(); };
+document.addEventListener("keydown", e => {
+	const button = { ArrowLeft: $("prevRun"), ArrowRight: $("nextRun") }[e.key];
+	if (!button || !state.test || button.disabled || e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input, select, textarea")) return;
+	e.preventDefault();
+	button.click();
+});
 $("copyCommand").onclick = async () => {
 	await navigator.clipboard.writeText($("testCommand").textContent);
 	$("copyCommand").textContent = "Copied";

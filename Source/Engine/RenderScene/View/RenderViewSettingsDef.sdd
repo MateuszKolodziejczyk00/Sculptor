@@ -18,10 +18,10 @@ struct ExposureSettings
 	Real32 rejectedBrightPixels = 0.05f;
 
 	[min=-10, max=10]
-	Real32 evCompensation0 = 1.f;
+	Real32 evCompensation0 = 0.516f;
 
 	[min=-10, max=10]
-	Real32 evCompensation1 = -2.f;
+	Real32 evCompensation1 = -2.484f;
 
 	[min=-20, max=20]
 	Real32 minLogLuminance = -10.f;
@@ -75,11 +75,14 @@ struct LocalTonemapSettings
 [Gen=ShaderStructGen]
 struct TonemapSettings
 {
-	[min=0, max=2]
-	Uint32 tonemapper = 1;
+	[min=0, max=8]
+	Uint32 tonemapper = 5;
 
 	[test=false]
 	Bool enableColorDithering = true;
+
+	[test=false]
+	Bool enableColorGrading = true;
 
 	[min=2000, max=25000]
 	Real32 whitePointTemperature = 6500.f;

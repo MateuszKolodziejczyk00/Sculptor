@@ -25,6 +25,8 @@ public:
 private:
 
 	lib::SharedPtr<rdr::TextureView> m_tonemappingLUT;
+	lib::SharedPtr<rdr::TextureView> m_colorGradingLUT;
+	lib::SharedPtr<rdr::TextureView> m_aces2LUT;
 };
 
 } // spt::rsc

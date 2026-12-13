@@ -27,7 +27,7 @@
 	"ViewSettings": {
 		"exposure": {
 			"enableAutoExposure": false,
-			"manualEV100": 14.5
+			"manualEV100": 14.984
 		},
 		"localTonemap": {
 			"enableLocalExposure": false

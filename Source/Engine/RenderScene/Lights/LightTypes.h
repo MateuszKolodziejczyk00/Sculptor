@@ -48,6 +48,7 @@ BEGIN_SHADER_STRUCT(LocalLightGPUData)
 	SHADER_STRUCT_FIELD(Uint32,                         shadowMapFirstFaceIdx)
 	SHADER_STRUCT_FIELD(Uint32,                         flags)
 	SHADER_STRUCT_FIELD(gfx::ConstSRVTexture2D<Real32>, iesProfile)
+	SHADER_STRUCT_FIELD(math::Vector4f,                 worldToLight) // Quaternion, light forward
 	// Spot only begin
 	SHADER_STRUCT_FIELD(math::Vector3f, direction)
 	SHADER_STRUCT_FIELD(Real32,         halfAngleCos)
@@ -91,8 +92,9 @@ struct PointLightData
 	// Luminous power in lumens
 	Real32 luminousPower = 1.f;
 
-	math::Vector3f location = math::Vector3f::Zero();
-	Real32         radius   = 1.f;
+	math::Vector3f    location = math::Vector3f::Zero();
+	Real32            radius   = 1.f;
+	math::Quaternionf rotation = math::Quaternionf::Identity();
 
 	ELocalLightFlags flags = ELocalLightFlags::Default;
 
@@ -107,11 +109,11 @@ struct SpotLightData
 	// Luminous power in lumens
 	Real32 luminousPower = 1.f;
 
-	math::Vector3f location       = math::Vector3f::Zero();
-	math::Vector3f direction      = math::Vector3f::UnitX();
-	Real32         range          = 1.f;
-	Real32         innerHalfAngle = 22.5f;
-	Real32         outerHalfAngle = 45.f;
+	math::Vector3f    location       = math::Vector3f::Zero();
+	math::Quaternionf rotation       = math::Quaternionf::Identity(); // Spot direction is local +X
+	Real32            range          = 1.f;
+	Real32            innerHalfAngle = 22.5f;
+	Real32            outerHalfAngle = 45.f;
 
 	ELocalLightFlags flags = ELocalLightFlags::Default;
 
@@ -138,6 +140,8 @@ public:
 
 	static LocalLightGPUData CreatePointLightGPUData(const PointLightData& lightData)
 	{
+		SPT_CHECK(std::abs(lightData.rotation.norm() - 1.f) < 0.001f);
+
 		LocalLightGPUData gpuData;
 		gpuData.type          = static_cast<Uint32>(ELocalLightType::PointLight);
 		gpuData.color         = lightData.color;
@@ -146,11 +150,14 @@ public:
 		gpuData.range         = lightData.radius;
 		gpuData.iesProfile    = lightData.iesProfileTexture;
 		gpuData.flags         = static_cast<Uint32>(lightData.flags);
+		gpuData.worldToLight  = lightData.rotation.conjugate().coeffs();
 		return gpuData;
 	}
 
 	static LocalLightGPUData CreateSpotLightGPUData(const SpotLightData& lightData)
 	{
+		SPT_CHECK(std::abs(lightData.rotation.norm() - 1.f) < 0.001f);
+
 		const Real32 innerAngleRadians = math::Utils::DegreesToRadians(lightData.innerHalfAngle);
 		const Real32 outerAngleRadians = math::Utils::DegreesToRadians(lightData.outerHalfAngle);
 
@@ -178,7 +185,8 @@ public:
 		gpuData.luminousPower        = lightData.luminousPower;
 		gpuData.location             = lightData.location;
 		gpuData.range                = lightData.range;
-		gpuData.direction            = lightData.direction;
+		gpuData.direction            = lightData.rotation * math::Vector3f::UnitX();
+		gpuData.worldToLight         = lightData.rotation.conjugate().coeffs();
 		gpuData.iesProfile           = lightData.iesProfileTexture;
 		gpuData.flags                = static_cast<Uint32>(lightData.flags);
 		gpuData.halfAngleCos         = outerAngleCos;

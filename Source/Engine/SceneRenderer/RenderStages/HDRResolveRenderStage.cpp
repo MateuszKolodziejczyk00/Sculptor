@@ -341,7 +341,7 @@ COMPUTE_PSO(TonemappingPSO)
 
 	static void PrecachePSOs(rdr::PSOCompilerInterface& compiler, const rdr::PSOPrecacheParams& params)
 	{
-		for (Int32 tonemapper = 0; tonemapper <= 2; ++tonemapper)
+		for (Int32 tonemapper = 0; tonemapper <= 8; ++tonemapper)
 		{
 			CompilePermutation(compiler, TonemappingPermutation{ tonemapper });
 		}
@@ -353,6 +353,8 @@ BEGIN_SHADER_STRUCT(TonemappingPassConstants)
 	SHADER_STRUCT_FIELD(math::Vector2f,                       bilateralGridUVPerPixel)
 	SHADER_STRUCT_FIELD(math::Vector2f,                       pixelSize)
 	SHADER_STRUCT_FIELD(Bool,                                 enableColorDithering)
+	SHADER_STRUCT_FIELD(math::Vector3f,                       colorGradingLUTPixelSize)
+	SHADER_STRUCT_FIELD(Bool,                                 enableColorGrading)
 	SHADER_STRUCT_FIELD(Bool,                                 enableLocalExposure)
 	SHADER_STRUCT_FIELD(Real32,                               minLogLuminance)
 	SHADER_STRUCT_FIELD(Real32,                               logLuminanceRange)
@@ -366,6 +368,9 @@ BEGIN_SHADER_STRUCT(TonemappingPassConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector2f>,    luminanceBilateralGrid)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,            logLuminance)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3DRef<math::Vector3f>, tonemappingLUT)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture3DRef<math::Vector3f>, colorGradingLUT)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture3DRef<math::Vector3f>, aces2LUT)
+	SHADER_STRUCT_FIELD(math::Vector3f,                       aces2LUTPixelSize)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture2DRef<math::Vector4f>, rwLDRTexture)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>,    debugGeometry)
 END_SHADER_STRUCT();
@@ -432,6 +437,16 @@ void HDRResolveRenderStage::Initialize(RenderView& renderView)
 	SPT_CHECK(!!lut);
 
 	m_tonemappingLUT = lut->CreateView(RENDERER_RESOURCE_NAME("TonyMcMapface LUT View"));
+
+	lib::SharedPtr<rdr::Texture> colorGradingLUT = gfx::TextureLoader::LoadTexture((engn::GetEngine().GetPaths().contentPath / "RenderingPipeline/Textures/ColorGradingLUT.dds").generic_string());
+	SPT_CHECK(!!colorGradingLUT);
+
+	m_colorGradingLUT = colorGradingLUT->CreateView(RENDERER_RESOURCE_NAME("Color Grading LUT View"));
+
+	lib::SharedPtr<rdr::Texture> aces2LUT = gfx::TextureLoader::LoadTexture((engn::GetEngine().GetPaths().contentPath / "RenderingPipeline/Textures/ACES2LUT.dds").generic_string());
+	SPT_CHECK(!!aces2LUT);
+
+	m_aces2LUT = aces2LUT->CreateView(RENDERER_RESOURCE_NAME("ACES 2.0 LUT View"));
 }
 
 void HDRResolveRenderStage::OnRender(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const RenderStageExecutionContext& stageContext)
@@ -504,6 +519,7 @@ void HDRResolveRenderStage::OnRender(rg::RenderGraphBuilder& graphBuilder, Scene
 
 	tonemapping::TonemappingPassConstants tonemappingSettings;
 	tonemappingSettings.enableColorDithering     = settings.tonemap.enableColorDithering;
+	tonemappingSettings.enableColorGrading       = settings.tonemap.enableColorGrading;
 	tonemappingSettings.minLogLuminance          = minLogLuminance;
 	tonemappingSettings.logLuminanceRange        = logLuminanceRange;
 	tonemappingSettings.inverseLogLuminanceRange = 1.f / logLuminanceRange;
@@ -515,6 +531,10 @@ void HDRResolveRenderStage::OnRender(rg::RenderGraphBuilder& graphBuilder, Scene
 	tonemappingSettings.purkinjeShiftIntensity   = settings.tonemap.purkinjeShiftIntensity;
 	tonemappingSettings.linearColor              = linearColorTexture;
 	tonemappingSettings.tonemappingLUT           = m_tonemappingLUT;
+	tonemappingSettings.colorGradingLUT          = m_colorGradingLUT;
+	tonemappingSettings.aces2LUT                 = m_aces2LUT;
+	tonemappingSettings.aces2LUTPixelSize        = m_aces2LUT->GetResolution().cast<Real32>().cwiseInverse();
+	tonemappingSettings.colorGradingLUTPixelSize = m_colorGradingLUT->GetResolution().cast<Real32>().cwiseInverse();
 	tonemappingSettings.rwLDRTexture             = tonemappedTexture;
 	tonemappingSettings.debugGeometry            = debugColorTexture;
 

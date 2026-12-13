@@ -128,6 +128,38 @@ float3 ApplyWhiteBalance(in float3 linearColorRGB, in float whitePointTemperatur
 }
 
 
+// LUT is indexed with PQ-encoded Rec.2020 (Rec.2100 PQ), the color space used for authoring the grading
+float3 ApplyColorGrading(in float3 linearColorRGB)
+{
+	const float3 color = max(Rec709ToRec2020(linearColorRGB), 0.f);
+
+	// PQ covers up to 10000 nits, brighter colors are graded at that level and scaled back up to keep their intensity
+	const float overshoot = max(MaxComponent(color) / PQ_MAX_LINEAR_VALUE, 1.f);
+	const float3 pq = LinearToPQ(color / overshoot);
+
+	const float3 firstTexelCenter = 0.5f * CONSTS->colorGradingLUTPixelSize;
+	const float3 uvw = lerp(firstTexelCenter, 1.f - firstTexelCenter, pq);
+
+	const float3 gradedPQ = CONSTS->colorGradingLUT.SampleLevel(BindlessSamplers::LinearClampEdge(), uvw);
+
+	const float3 graded = PQToLinear(gradedPQ) * overshoot;
+
+	return Rec2020ToRec709(graded);
+}
+
+
+float3 ACES2(in float3 linearColorRGB)
+{
+	const float3 color = max(Rec709ToRec2020(linearColorRGB), 0.f);
+	const float3 pq = LinearToPQ(color / max(MaxComponent(color) / PQ_MAX_LINEAR_VALUE, 1.f));
+
+	const float3 firstTexelCenter = 0.5f * CONSTS->aces2LUTPixelSize;
+	const float3 uvw = lerp(firstTexelCenter, 1.f - firstTexelCenter, pq);
+
+	return CONSTS->aces2LUT.SampleLevel(BindlessSamplers::LinearClampEdge(), uvw);
+}
+
+
 [numthreads(8, 8, 1)]
 void TonemappingCS(CS_INPUT input)
 {
@@ -147,6 +179,11 @@ void TonemappingCS(CS_INPUT input)
 
 	color = ApplyWhiteBalance(color, CONSTS->whitePointTemperature);
 
+	if (CONSTS->enableColorGrading)
+	{
+		color = ApplyColorGrading(color);
+	}
+
 #if TONEMAPPER == 1
 	GT7ToneMapping tonemapOp;
 	tonemapOp.initializeAsSDR();
@@ -155,6 +192,18 @@ void TonemappingCS(CS_INPUT input)
 	color = Rec2020ToRec709(color);
 #elif TONEMAPPER == 2
 	color = TonyMCMapface(color);
+#elif TONEMAPPER == 3
+	color = AgX(color);
+#elif TONEMAPPER == 4
+	color = PBRNeutral(color);
+#elif TONEMAPPER == 5
+	color = ACES2(color);
+#elif TONEMAPPER == 6
+	color = ACESFitted(color);
+#elif TONEMAPPER == 7
+	color = float3(GTTonemapper(color.r), GTTonemapper(color.g), GTTonemapper(color.b));
+#elif TONEMAPPER == 8
+	color = Hable(color);
 #endif
 
 	if(CONSTS->debugGeometry.IsValid())

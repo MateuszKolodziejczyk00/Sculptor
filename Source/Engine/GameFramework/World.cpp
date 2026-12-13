@@ -243,7 +243,8 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 			return;
 		}
 
-		const math::Affine3f transform = light.owningPrefab->transform.GetAffineTransform() * light.def.transform.GetAffineTransform();
+		const math::Affine3f    transform = light.owningPrefab->transform.GetAffineTransform() * light.def.transform.GetAffineTransform();
+		const math::Quaternionf rotation(transform.rotation());
 
 		if (light.def.type == rsc::ELocalLightType::PointLight)
 		{
@@ -251,6 +252,7 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 			pointLight.color             = light.def.color;
 			pointLight.luminousPower     = light.def.luminousPower;
 			pointLight.location          = transform.translation();
+			pointLight.rotation          = rotation;
 			pointLight.radius            = light.def.range;
 			pointLight.flags             = light.def.flags;
 			pointLight.iesProfileTexture = light.def.iesProfile.IsValid() ? light.def.iesProfile->GetTextureView() : nullptr;
@@ -264,7 +266,7 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 			spotLight.color             = light.def.color;
 			spotLight.luminousPower     = light.def.luminousPower;
 			spotLight.location          = transform.translation();
-			spotLight.direction         = (transform.linear() * math::Vector3f::UnitX()).normalized();
+			spotLight.rotation          = rotation;
 			spotLight.range             = light.def.range;
 			spotLight.innerHalfAngle    = light.def.innerHalfAngle;
 			spotLight.outerHalfAngle    = light.def.outerHalfAngle;

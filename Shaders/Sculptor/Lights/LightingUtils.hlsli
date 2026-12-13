@@ -2,6 +2,7 @@
 #define LIGHTING_UTILS_H
 
 #include "Shading/Shading.hlsli"
+#include "Utils/Quaternion.hlsli"
 
 
 #define LIGHT_TYPE_POINT 0
@@ -180,9 +181,9 @@ float3 GetLightIlluminanceAtLocation(LocalLightInterface localLight, float3 loca
 
 	if (localLight.iesProfile.IsValid())
 	{
-		const float3 lightDir = normalize(location - localLight.location);
-		const float cosTheta = lightDir.z * 0.5f + 0.5f;
-		const float phi = atan2(lightDir.x, lightDir.y) / (2.f * PI) + 0.5f;
+		const float3 localDir = QuatRotate(normalize(location - localLight.location), localLight.worldToLight);
+		const float cosTheta = -localDir.x * 0.5f + 0.5f;
+		const float phi = atan2(localDir.z, localDir.y) / (2.f * PI) + 0.5f;
 
 		const float iesAttenuation = localLight.iesProfile.SampleLevel(BindlessSamplers::LinearClampEdge(), float2(phi, cosTheta), 0.f);
 		attenuation *= iesAttenuation;

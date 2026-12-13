@@ -250,8 +250,8 @@ AtmosphereRenderSystem::AtmosphereRenderSystem(lib::MemoryArena& arena, RenderSc
 	m_atmosphereParams.groundAlbedo          = math::Vector3f::Constant(0.3f);
 	m_atmosphereParams.rayleighScattering    = math::Vector3f(5.802f, 13.558f, 33.1f);
 	m_atmosphereParams.rayleighAbsorption    = 0.0f;
-	m_atmosphereParams.mieScattering         = 3.996f;
-	m_atmosphereParams.mieAbsorption         = 4.4f;
+	m_atmosphereParams.mieScattering         = 9.99f;
+	m_atmosphereParams.mieAbsorption         = 1.11f;
 	m_atmosphereParams.ozoneAbsorption       = math::Vector3f(0.650f, 1.881f, 0.085f);
 	m_atmosphereParams.transmittanceAtZenith = atmosphere_utils::ComputeTransmittanceAtZenith(m_atmosphereParams);
 

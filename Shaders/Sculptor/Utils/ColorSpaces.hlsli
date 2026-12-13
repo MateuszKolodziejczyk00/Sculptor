@@ -180,4 +180,32 @@ float3 Rec2020ToRec709(in float3 c)
 	return mul(m, c);
 }
 
+
+// Linear frame-buffer value of the SMPTE ST 2084 (PQ) peak (10000 nits, 1.0 = 100 nits)
+static const float PQ_MAX_LINEAR_VALUE = 100.f;
+
+
+// SMPTE ST 2084 constants
+static const float PQ_M1 = 0.1593017578125f;
+static const float PQ_M2 = 78.84375f;
+static const float PQ_C1 = 0.8359375f;
+static const float PQ_C2 = 18.8515625f;
+static const float PQ_C3 = 18.6875f;
+
+
+// SMPTE ST 2084 inverse EOTF. Input is linear frame-buffer value, clamped to [0, PQ_MAX_LINEAR_VALUE]
+float3 LinearToPQ(in float3 color)
+{
+	const float3 ym = pow(saturate(color / PQ_MAX_LINEAR_VALUE), PQ_M1);
+	return pow((PQ_C1 + PQ_C2 * ym) / (1.f + PQ_C3 * ym), PQ_M2);
+}
+
+
+// SMPTE ST 2084 EOTF. Input is PQ signal, clamped to [0, 1]. Returns linear frame-buffer value
+float3 PQToLinear(in float3 pq)
+{
+	const float3 np = pow(saturate(pq), 1.f / PQ_M2);
+	return pow(max(np - PQ_C1, 0.f) / (PQ_C2 - PQ_C3 * np), 1.f / PQ_M1) * PQ_MAX_LINEAR_VALUE;
+}
+
 #endif // COLOR_SPACES_HLSLI
