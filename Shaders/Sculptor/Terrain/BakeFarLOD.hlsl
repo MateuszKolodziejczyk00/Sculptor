@@ -2,9 +2,6 @@
 
 [[shader_params(BakeFarLODConstants, PARAMS_BAKE_FAR_L_O_D_CONSTANTS)]]
 
-#define SPT_MATERIAL_DATA_TYPE    MaterialPBRData
-#define SPT_MATERIAL_SHADER_PATH "Sculptor/Materials/DefaultPBR.hlsli"
-
 #include "Utils/SceneViewUtils.hlsli"
 #include "Utils/Packing.hlsli"
 #include "Terrain/TerrainMaterial.hlsli"

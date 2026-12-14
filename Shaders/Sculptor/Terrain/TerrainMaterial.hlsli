@@ -2,6 +2,7 @@
 #define TERRAIN_MATERIAL_HLSLI
 
 #include "Materials/MaterialSystem.hlsli"
+#include "Materials/DefaultPBR.hlsli"
 #include "Terrain/TerrainTypes.hlsli"
 
 
@@ -29,13 +30,13 @@ TerrainMaterialEvaluationOutput EvaluateTerrainMaterial(in MaterialUnifiedData m
 		{
 			const TerrainMaterialEntry materialEntry = terrainMaterials.matEntries.Load(materialID);
 
-			const SPT_MATERIAL_DATA_TYPE materialData = LoadMaterialData<SPT_MATERIAL_DATA_TYPE>(materialsData, materialEntry.dataHandle);
+			const DefaultPBRMaterial::Data materialData = LoadMaterialData<DefaultPBRMaterial::Data>(materialsData, materialEntry.dataHandle);
 
 			evalParams.uv = uv * materialEntry.uvScale;
 
 			TerrainDetilingSampler sampler = TerrainDetilingSampler::Initialize(evalParams.uv);
-			//DefaultMaterialSampler sampler = DefaultMaterialSampler::Initialize(evalParams);
-			const MaterialEvaluationOutput materialEvalOutput = EvaluateMaterial(sampler, evalParams, materialData);
+
+			const MaterialEvaluationOutput materialEvalOutput = DefaultPBRMaterial::Evaluate(sampler, evalParams, materialData);
 
 			output.material.baseColor      += materialEvalOutput.baseColor * weight;
 			output.material.roughness      += materialEvalOutput.roughness * weight;
@@ -44,18 +45,14 @@ TerrainMaterialEvaluationOutput EvaluateTerrainMaterial(in MaterialUnifiedData m
 			output.material.shadingNormal  += materialEvalOutput.shadingNormal * weight;
 			output.material.geometryNormal += materialEvalOutput.geometryNormal * weight;
 
-#if defined(MATERIAL_DEPTH_DATA_ACCESSOR)
-			MaterialDepthData materialDepthData = materialData.MATERIAL_DEPTH_DATA_ACCESSOR;
+			MaterialDepthData materialDepthData = materialData.depthData;
 			output.pomDepth += sampler.Sample(materialDepthData.depthTexture, BindlessSamplers::LinearRepeat(), evalParams.uv) * weight;
-#endif // MATERIAL_DEPTH_DATA_ACCESSOR
 
-#if defined(MATERIAL_DISPLACEMENT_DATA_ACCESSOR)
-			MaterialDisplacementData materialDisplacementData = materialData.MATERIAL_DISPLACEMENT_DATA_ACCESSOR;
+			MaterialDisplacementData materialDisplacementData = materialData.displacementData;
 			if (materialDisplacementData.displacementTexture.IsValid())
 			{
 				output.displacement += sampler.Sample(materialDisplacementData.displacementTexture, BindlessSamplers::LinearRepeat(), evalParams.uv) * weight;
 			}
-#endif // MATERIAL_DISPLACEMENT_DATA_ACCESSOR
 
 			totalWeight += weight;
 		}

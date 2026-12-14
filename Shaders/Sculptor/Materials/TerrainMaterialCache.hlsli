@@ -1,107 +1,113 @@
-#ifndef TERRAIN_MATERIAL_HLSLI
-#define TERRAIN_MATERIAL_HLSLI
+#ifndef TERRAIN_MATERIAL_CACHE_HLSLI
+#define TERRAIN_MATERIAL_CACHE_HLSLI
 
 #include "SceneRendering/GPUScene.hlsli"
 #include "Utils/Packing.hlsli"
 #include "Terrain/SceneTerrain.hlsli"
+#include "Materials/MaterialInterface.hlsli"
 
 #define TERRAIN_MATERIAL
 
 
 [[shader_struct(MaterialDepthData)]]
+[[shader_struct(TerrainSampleMaterialData)]]
 
 
 #define TERRAIN_POM_LODS_NUM 5
 
 
-CustomOpacityOutput EvaluateCustomOpacity<TSampler : IMaterialSampler>(TSampler sampler, MaterialEvaluationParameters evalParams, SPT_MATERIAL_DATA_TYPE materialData)
+struct TerrainCacheMaterial : IMaterial
 {
-    CustomOpacityOutput output;
-    output.shouldDiscard = false;
-    return output;
-}
+	typealias Data = TerrainSampleMaterialData;
 
-
-MaterialEvaluationOutput EvaluateMaterial<TSampler : IMaterialSampler>(TSampler sampler, MaterialEvaluationParameters evalParams, SPT_MATERIAL_DATA_TYPE materialData)
-{
-	MaterialEvaluationOutput output;
-
-	TerrainInterface terrainInterface = SceneTerrain();
-
-	float3 baseColor;
-	float3 normal;
-	float  metallic;
-	float  roughness;
-	float  occlusion;
-
-	bool foundCachedMaterial = false;
-
-#if !SPT_RAY_TRACING_SHADER 
-	[unroll]
-	for (int i = 0; i < 8; ++i)
+	static CustomOpacityOutput EvaluateOpacity<TSampler : IMaterialSampler>(TSampler sampler, MaterialEvaluationParameters evalParams, Data materialData)
 	{
-		const TerrrainMaterialCacheLOD matCacheLOD = terrainInterface.materialCache.lods[i];
-		const float2 lodUV = (evalParams.worldLocation.xy - matCacheLOD.minBounds) * matCacheLOD.rcpRange;
-		const float2 uv = evalParams.worldLocation.xy * matCacheLOD.rcpRange;
-
-		if (all(lodUV > matCacheLOD.rcpResolution) && all(lodUV < 1.f - matCacheLOD.rcpResolution))
-		{
-			const float4 baseColorMetallic  = matCacheLOD.baseColorMetallic.SampleLevel(BindlessSamplers::LinearRepeat(), uv, 0);
-			const float2 octNormals         = matCacheLOD.normals.SampleLevel(BindlessSamplers::LinearRepeat(), uv, 0);
-			const float2 roughnessOcclusion = matCacheLOD.roughnessOcclusion.SampleLevel(BindlessSamplers::LinearRepeat(), uv, 0);
-
-			baseColor = baseColorMetallic.xyz;
-			metallic  = baseColorMetallic.w;
-			normal    = OctahedronDecodeNormal(octNormals);
-			roughness = roughnessOcclusion.x;
-			occlusion = roughnessOcclusion.y;
-
-			foundCachedMaterial = true;
-
-			break;
-		}
-	}
-#endif // !SPT_RAY_TRACING_SHADER
-
-	if (!foundCachedMaterial)
-	{
-		normal = terrainInterface.GetNormal(evalParams.worldLocation.xy);
-		terrainInterface.EvaluateFarLODMaterial(evalParams.worldLocation.xy, baseColor, roughness, metallic, occlusion);
+		CustomOpacityOutput output;
+		output.shouldDiscard = false;
+		return output;
 	}
 
-#if !SPT_RAY_TRACING_SHADER 
-	if (all(evalParams.worldLocation.xy >= terrainInterface.grassFieldDef.worldSpaceMin)
-		&& all(evalParams.worldLocation.xy <= terrainInterface.grassFieldDef.worldSpaceMax))
+	static MaterialEvaluationOutput Evaluate<TSampler : IMaterialSampler>(TSampler sampler, MaterialEvaluationParameters evalParams, Data materialData)
 	{
-		const TerrainMaterialsFactors materials = terrainInterface.GetMaterialsFactors(evalParams.worldLocation.xy);
-		float grassDensity = 0.f;
-		for (uint i = 0u; i < 4u; ++i)
+		MaterialEvaluationOutput output;
+
+		TerrainInterface terrainInterface = SceneTerrain();
+
+		float3 baseColor;
+		float3 normal;
+		float  metallic;
+		float  roughness;
+		float  occlusion;
+
+		bool foundCachedMaterial = false;
+
+#if !SPT_RAY_TRACING_SHADER 
+		[unroll]
+		for (int i = 0; i < 8; ++i)
 		{
-			const uint materialID = materials.materialIDs[i];
-			if (materialID != IDX_NONE_8)
+			const TerrrainMaterialCacheLOD matCacheLOD = terrainInterface.materialCache.lods[i];
+			const float2 lodUV = (evalParams.worldLocation.xy - matCacheLOD.minBounds) * matCacheLOD.rcpRange;
+			const float2 uv = evalParams.worldLocation.xy * matCacheLOD.rcpRange;
+
+			if (all(lodUV > matCacheLOD.rcpResolution) && all(lodUV < 1.f - matCacheLOD.rcpResolution))
 			{
-				const TerrainMaterialEntry materialEntry = terrainInterface.materialData.matEntries.Load(materialID);
-				grassDensity += (materialEntry.grassType != IDX_NONE_8 ? 1.f : 0.f) * materials.materialWeights[i];
+				const float4 baseColorMetallic  = matCacheLOD.baseColorMetallic.SampleLevel(BindlessSamplers::LinearRepeat(), uv, 0);
+				const float2 octNormals         = matCacheLOD.normals.SampleLevel(BindlessSamplers::LinearRepeat(), uv, 0);
+				const float2 roughnessOcclusion = matCacheLOD.roughnessOcclusion.SampleLevel(BindlessSamplers::LinearRepeat(), uv, 0);
+
+				baseColor = baseColorMetallic.xyz;
+				metallic  = baseColorMetallic.w;
+				normal    = OctahedronDecodeNormal(octNormals);
+				roughness = roughnessOcclusion.x;
+				occlusion = roughnessOcclusion.y;
+
+				foundCachedMaterial = true;
+
+				break;
 			}
 		}
-
-		occlusion *= lerp(1.f, 0.4f, grassDensity);
-	}
 #endif // !SPT_RAY_TRACING_SHADER
 
-	output.shadingNormal      = normal;
-	output.geometryNormal     = normal;
-	output.roughness          = roughness;
-	output.clearCoatWeight    = 0.f;
-	output.clearCoatRoughness = 0.1f;
-	output.roughness          = roughness;
-	output.baseColor          = baseColor;
-	output.metallic           = metallic;
-	output.emissiveColor      = 0.f;
-	output.occlusion          = occlusion;
+		if (!foundCachedMaterial)
+		{
+			normal = terrainInterface.GetNormal(evalParams.worldLocation.xy);
+			terrainInterface.EvaluateFarLODMaterial(evalParams.worldLocation.xy, baseColor, roughness, metallic, occlusion);
+		}
 
-	return output;
-}
+#if !SPT_RAY_TRACING_SHADER 
+		if (all(evalParams.worldLocation.xy >= terrainInterface.grassFieldDef.worldSpaceMin)
+			&& all(evalParams.worldLocation.xy <= terrainInterface.grassFieldDef.worldSpaceMax))
+		{
+			const TerrainMaterialsFactors materials = terrainInterface.GetMaterialsFactors(evalParams.worldLocation.xy);
+			float grassDensity = 0.f;
+			for (uint i = 0u; i < 4u; ++i)
+			{
+				const uint materialID = materials.materialIDs[i];
+				if (materialID != IDX_NONE_8)
+				{
+					const TerrainMaterialEntry materialEntry = terrainInterface.materialData.matEntries.Load(materialID);
+					grassDensity += (materialEntry.grassType != IDX_NONE_8 ? 1.f : 0.f) * materials.materialWeights[i];
+				}
+			}
+
+			occlusion *= lerp(1.f, 0.4f, grassDensity);
+		}
+#endif // !SPT_RAY_TRACING_SHADER
+
+		output.shadingNormal      = normal;
+		output.geometryNormal     = normal;
+		output.roughness          = roughness;
+		output.clearCoatWeight    = 0.f;
+		output.clearCoatRoughness = 0.1f;
+		output.roughness          = roughness;
+		output.baseColor          = baseColor;
+		output.metallic           = metallic;
+		output.emissiveColor      = 0.f;
+		output.occlusion          = occlusion;
+
+		return output;
+	}
+};
 
 
 struct TerrainPOMData
@@ -150,4 +156,4 @@ TerrainPOMData GetTerrainPOMDepthData(MaterialEvaluationParameters evalParams)
 	return output;
 }
 
-#endif // TERRAIN_MATERIAL_HLSLI
+#endif // TERRAIN_MATERIAL_CACHE_HLSLI

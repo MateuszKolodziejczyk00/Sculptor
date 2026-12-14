@@ -92,6 +92,7 @@ struct GrassBladeVertex
 {
 	float3 location;
 	float3 normal;
+	float  widthAlpha;
 	float  heightAlpha;
 };
 
@@ -164,7 +165,7 @@ struct GrassVertexProcessor
 		processor.yaw               = (clumpRng.Next() + 0.5f * bladeRng.Next()) * 6.28318530718f;
 		processor.height            = 0.5f + (clumpRng.Next() + 0.3f * bladeRng.Next()) * 0.7f;
 		processor.normal            = float2(sin(processor.yaw), cos(processor.yaw));
-		processor.sideDirection     = processor.normal.yx;
+		processor.sideDirection     = float2(processor.normal.y, -processor.normal.x);
 		processor.leanYaw           = (clumpRng.Next() + bladeRng.Next() * 0.6f) * 6.28318530718f;
 		processor.leanFactor        = (clumpRng.Next() * 0.7f + bladeRng.Next() * 0.3f) * 0.5f + 0.5f;
 		processor.materialVariation = (clumpRng.Next() * 0.7f + bladeRng.Next() * 0.3f);
@@ -200,6 +201,20 @@ struct GrassVertexProcessor
 		return GetBladeOrigin() + GetVertexLocalLocation(bladeVertexIdx);
 	}
 
+	float2 GetBladeVertex(in uint bladeVertexIdx)
+	{
+		SPT_CHECK(bladeVertexIdx < (isLOD1 ? GRASS_BLADE_VERTICES_NUM_LOD1 : GRASS_BLADE_VERTICES_NUM_LOD0));
+
+		if (isLOD1)
+		{
+			return g_grassBladeVertices_LOD1[bladeVertexIdx];
+		}
+		else
+		{
+			return g_grassBladeVertices_LOD0[bladeVertexIdx];
+		}
+	}
+
 	float3 GetVertexLocalLocation(in uint bladeVertexIdx, out float3 outNormal)
 	{
 		const float3 bladeOrigin = GetBladeOrigin();
@@ -208,7 +223,7 @@ struct GrassVertexProcessor
 		const float dotVN = abs(dot(viewDir, GetBladeNormal()));
 		const float thickeningFactor = 1.f / max(dotVN, 0.8f);
 
-		const float2 bladeVertex = isLOD1 ? g_grassBladeVertices_LOD1[bladeVertexIdx] : g_grassBladeVertices_LOD0[bladeVertexIdx];
+		const float2 bladeVertex = GetBladeVertex(bladeVertexIdx);
 
 		const float3 leanDir = float3(cos(leanYaw), sin(leanYaw), 0.f);
 		const float3 startPoint = 0.f;
@@ -253,15 +268,13 @@ struct GrassVertexProcessor
 		float3 normal;
 		const float3 localLocation = GetVertexLocalLocation(bladeVertexIdx, OUT normal);
 
-		float widthAlpha = isLOD1 ? g_grassBladeVertices_LOD1[bladeVertexIdx].x : g_grassBladeVertices_LOD0[bladeVertexIdx].x;
-		widthAlpha /= GRASS_WIDTH;
-
-		const float3 shadingNormal = normalize(normal + float3(sideDirection, 0.f) * widthAlpha * 0.5f);
+		const float2 bladeVertex = GetBladeVertex(bladeVertexIdx);
 
 		GrassBladeVertex vertex;
 		vertex.location    = bladeOrigin + localLocation;
-		vertex.normal      = shadingNormal;
-		vertex.heightAlpha = localLocation.y / height;
+		vertex.normal      = normal;
+		vertex.widthAlpha  = bladeVertex.x / GRASS_WIDTH;
+		vertex.heightAlpha = bladeVertex.y;
 		return vertex;
 	}
 };

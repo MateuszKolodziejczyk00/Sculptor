@@ -1,12 +1,14 @@
 #ifndef RAY_TRACING_MATERIALS_HLSLI
 #define RAY_TRACING_MATERIALS_HLSLI
 
-#include "SceneRendering/GPUScene.hlsli"
-#include "Terrain/SceneTerrain.hlsli"
-
+#ifdef MATERIAL_INTERFACE_HLSLI
+#error "Materials must be included after RayTracingMaterials.hlsli, otherwise they don't sample with explicit level"
+#endif // MATERIAL_INTERFACE_HLSLI
 
 #define SPT_MATERIAL_SAMPLE_EXPLICIT_LEVEL 2
 
+#include "SceneRendering/GPUScene.hlsli"
+#include "Terrain/SceneTerrain.hlsli"
 #include "Materials/MaterialSystem.hlsli"
 
 
@@ -109,7 +111,7 @@ MaterialEvaluationOutput EvaluateMat_StaticMesh(const RTInstanceInterface instan
 	}
 	const float2 uv = instanceData.uvsMin + normalizedUV * instanceData.uvsRange;
 
-	const SPT_MATERIAL_DATA_TYPE materialData = LoadMaterialData(instanceData.materialDataHandle);
+	const PermutationMaterialData materialData = LoadMaterialData(instanceData.materialDataHandle);
 
 	MaterialEvaluationParameters materialEvalParams;
 	materialEvalParams.clipSpace = -1.f;
@@ -130,7 +132,7 @@ MaterialEvaluationOutput EvaluateMat_Terrain(const RTInstanceInterface instanceD
 	const float3 worldLocation = WorldRayOrigin() + RayTCurrent() * WorldRayDirection();
 	const float3 normal = terrainInterface.GetNormal(worldLocation.xy);
 
-	const SPT_MATERIAL_DATA_TYPE materialData = LoadMaterialData(instanceData.materialDataHandle);
+	const PermutationMaterialData materialData = LoadMaterialData(instanceData.materialDataHandle);
 
 	MaterialEvaluationParameters materialEvalParams;
 	materialEvalParams.clipSpace     = -1.f;
@@ -189,7 +191,7 @@ CustomOpacityOutput EvaluateOpacity(in RTMaterialEvaluationParams evalParams)
 	}
 	const float2 uv = instanceData.uvsMin + normalizedUV * instanceData.uvsRange;
 
-	const SPT_MATERIAL_DATA_TYPE materialData = LoadMaterialData(instanceData.materialDataHandle);
+	const PermutationMaterialData materialData = LoadMaterialData(instanceData.materialDataHandle);
 
 	MaterialEvaluationParameters materialEvalParams;
 	materialEvalParams.clipSpace     = -1.f;

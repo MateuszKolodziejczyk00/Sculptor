@@ -22,6 +22,7 @@ enum class EMaterialFlags : Flags32
 struct MaterialShaderSourceComponent
 {
 	lib::HashedString shaderPath;
+	lib::HashedString materialClass;
 
 	lib::DynamicArray<lib::HashedString> macroDefinitions;
 };

@@ -20,11 +20,13 @@ namespace spt::mat
 struct MaterialDefaultShader
 {
 	lib::HashedString materialShaderPath;
+	lib::HashedString materialClass;
 	lib::DynamicArray<lib::HashedString> macroDefinitions;
 
 	void Serialize(srl::Serializer& serializer)
 	{
 		serializer.Serialize("MaterialShaderPath", materialShaderPath);
+		serializer.Serialize("MaterialClass", materialClass);
 		serializer.Serialize("MacroDefinitions", macroDefinitions);
 	}
 };

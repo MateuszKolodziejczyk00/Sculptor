@@ -4,9 +4,6 @@
 
 [[shader_params(UpdateMaterialCacheConstants, PARAMS_UPDATE_MATERIAL_CACHE_CONSTANTS)]]
 
-#define SPT_MATERIAL_DATA_TYPE    MaterialPBRData
-#define SPT_MATERIAL_SHADER_PATH "Sculptor/Materials/DefaultPBR.hlsli"
-
 #define FULLSCREEN_FORCE_DEPTH 0.5f
 
 #include "Utils/SceneViewUtils.hlsli"

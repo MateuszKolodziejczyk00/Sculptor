@@ -325,13 +325,13 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 
 		MaterialEvaluationParameters materialEvalParams = CreateMaterialEvalParams(vertexData);
 
-		const SPT_MATERIAL_DATA_TYPE materialData = LoadMaterialData(visibleMeshlet.materialDataHandle);
+		const PermutationMaterialData materialData = LoadMaterialData(visibleMeshlet.materialDataHandle);
 
 #if PASS_ENABLE_POM
 		float pomDepth = 0.f;
-#if defined(MATERIAL_DEPTH_DATA_ACCESSOR) && MATERIAL_ENABLE_POM
-		MaterialDepthData materialDepthData = materialData.MATERIAL_DEPTH_DATA_ACCESSOR;
-		if (materialDepthData.depthTexture.IsValid())
+#if MATERIAL_ENABLE_POM
+		MaterialDepthData materialDepthData;
+		if (PermutationMaterial::TryGetDepthData(materialData, OUT materialDepthData) && materialDepthData.depthTexture.IsValid())
 		{
 			const float3x3 tbn = float3x3(vertexData.tangent, -vertexData.bitangent, vertexData.normal);
 			const float3 toViewWS = normalize(VIEW->sceneView.viewLocation - vertexData.worldLocation);
@@ -340,7 +340,7 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 			pomDepth *=  100.f / POM_MAX_DEPTH_OFFSET_CM;
 			pomDepth *= abs(dot(VIEW->sceneView.viewForward, toViewWS));
 		}
-#endif //  defined(MATERIAL_DEPTH_DATA_ACCESSOR) && MATERIAL_ENABLE_POM
+#endif // MATERIAL_ENABLE_POM
 #endif // PASS_ENABLE_POM
 
 		const MaterialEvaluationOutput evaluatedMaterial = EvaluateMaterial(materialEvalParams, materialData);
@@ -396,7 +396,7 @@ FS_Output EmitTerrainGBuffer_FS(in OutputVertex vertexInput)
 	materialEvalParams.worldLocation = locationWS;
 	materialEvalParams.clipSpace     = float4(ndc, 1.f);
 
-	const SPT_MATERIAL_DATA_TYPE materialData = (SPT_MATERIAL_DATA_TYPE)0; // Terrain material data is not used, we sample terrain materials directly in EvaluateTerrainMaterial
+	const PermutationMaterialData materialData = (PermutationMaterialData)0; // Terrain material data is not used, we sample terrain materials directly in EvaluateTerrainMaterial
 
 #if PASS_ENABLE_POM
 	float pomDepth = 0.f;
@@ -473,17 +473,20 @@ FS_Output EmitGrassGBuffer_FS(in OutputVertex vertexInput)
 
 	const float3 locationWS = InterpolateAttribute<float3>(triangleVertex[0].location, triangleVertex[1].location, triangleVertex[2].location, barycentrics);
 	float3 triangleNormal = normalize(InterpolateAttribute<float3>(triangleVertex[0].normal, triangleVertex[1].normal, triangleVertex[2].normal, barycentrics));
-	float3 triangleTangent = grassProcessor.GetBladeTangent();
-	triangleTangent = normalize(triangleTangent - triangleNormal * dot(triangleTangent, triangleNormal));
-	float3 triangleBitangent = normalize(cross(triangleNormal, triangleTangent));
 
+	// Blades are two sided, so face is chosen by geometric normal before rounding it towards blade edges (rounding bends normals outwards on both sides)
 	const float3 toViewWS = normalize(VIEW->sceneView.viewLocation - locationWS);
 	if (dot(triangleNormal, toViewWS) < 0.f)
 	{
-		triangleNormal    = -triangleNormal;
-		triangleTangent   = -triangleTangent;
-		triangleBitangent = -triangleBitangent;
+		triangleNormal = -triangleNormal;
 	}
+
+	const float widthAlpha = InterpolateAttribute<float>(triangleVertex[0].widthAlpha, triangleVertex[1].widthAlpha, triangleVertex[2].widthAlpha, barycentrics);
+	triangleNormal = normalize(triangleNormal + grassProcessor.GetBladeTangent() * widthAlpha * 0.5f);
+
+	float3 triangleTangent = grassProcessor.GetBladeTangent();
+	triangleTangent = normalize(triangleTangent - triangleNormal * dot(triangleTangent, triangleNormal));
+	const float3 triangleBitangent = normalize(cross(triangleNormal, triangleTangent));
 
 	const float bladeHeightAlpha = saturate(InterpolateAttribute<float>(triangleVertex[0].heightAlpha, triangleVertex[1].heightAlpha, triangleVertex[2].heightAlpha, barycentrics));
 	const EvaluatedGrassMaterial grassMaterial = EvaluateGrassMaterial(bladeHeightAlpha, grassProcessor.bladeRng, grassProcessor.clumpRng);

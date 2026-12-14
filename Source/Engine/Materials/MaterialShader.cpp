@@ -15,13 +15,12 @@ void FillMaterialShaderCompilationSettings(const mat::MaterialShader& permutatio
 		outSettings.AddMacroDefinition(sc::MacroDefinition("SPT_MATERIAL_ENABLED", "1"));
 
 		outSettings.AddMacroDefinition(sc::MacroDefinition("SPT_MATERIAL_SHADER_PATH", "\"" + shaderSourceComp.shaderPath.ToString() + "\""));
+		outSettings.AddMacroDefinition(sc::MacroDefinition("SPT_MATERIAL_CLASS", shaderSourceComp.materialClass));
 
 		for (const sc::MacroDefinition& macroDef : shaderSourceComp.macroDefinitions)
 		{
 			outSettings.AddMacroDefinition(sc::MacroDefinition(macroDef));
 		}
-
-		outSettings.AddMacroDefinition(sc::MacroDefinition("SPT_MATERIAL_DATA_TYPE", permutationDef.materialDataStructName));
 	}
 	else
 	{

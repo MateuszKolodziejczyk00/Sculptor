@@ -6,6 +6,7 @@
                 "MacroDefinitions": [
                     "SPT_MATERIAL_FORCE_STATIC_MESH_RT_INSTANCE_TYPE"
                 ],
+                "MaterialClass": "DefaultPBRMaterial",
                 "MaterialShaderPath": "Sculptor/Materials/DefaultPBR.hlsli"
             }
         ],
@@ -15,6 +16,7 @@
                 "MacroDefinitions": [
                     "SPT_MATERIAL_FORCE_TERRAIN_RT_INSTANCE_TYPE"
                 ],
+                "MaterialClass": "TerrainCacheMaterial",
                 "MaterialShaderPath": "Sculptor/Materials/TerrainMaterialCache.hlsli"
             }
         ]

@@ -83,7 +83,7 @@ struct FragmentDispatchContext
 	PerVertexData    vertData;
 	PerPrimitiveData primData;
 #if GEOMETRY_PIPELINE_USE_MATERIAL
-	SPT_MATERIAL_DATA_TYPE materialData;
+	PermutationMaterialData materialData;
 #endif // GEOMETRY_PIPELINE_USE_MATERIAL
 };
 

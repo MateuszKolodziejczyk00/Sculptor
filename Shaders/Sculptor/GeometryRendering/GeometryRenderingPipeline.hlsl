@@ -469,7 +469,7 @@ void GeometryPipeline_MS(
 FRAGMENT_SHADER_OUTPUT_TYPE GeometryPipeline_FS(in PerVertexData vertData, in PerPrimitiveData primData)
 {
 #if GEOMETRY_PIPELINE_USE_MATERIAL
-	const SPT_MATERIAL_DATA_TYPE materialData = LoadMaterialData(MaterialDataHandle(primData.materialDataID));
+	const PermutationMaterialData materialData = LoadMaterialData(MaterialDataHandle(primData.materialDataID));
 
 #if MATERIAL_CAN_DISCARD
 	MaterialEvaluationParameters materialEvalParams;

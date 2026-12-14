@@ -108,9 +108,11 @@ ecs::EntityHandle MaterialsSubsystem::GetOrCreateShaderEntity(lib::HashedString 
 		shaderEntity = ecs::CreateEntity();
 
 		const MaterialDefaultShader& defaultShader = m_defaultShadersConfig.materialDefaultShaders.at(materialDataStruct);
+		SPT_CHECK(defaultShader.materialClass.IsValid());
 
 		MaterialShaderSourceComponent shaderSourceComponent;
 		shaderSourceComponent.shaderPath		= defaultShader.materialShaderPath;
+		shaderSourceComponent.materialClass		= defaultShader.materialClass;
 		shaderSourceComponent.macroDefinitions	= defaultShader.macroDefinitions;
 
 		shaderEntity.emplace<MaterialShaderSourceComponent>(std::move(shaderSourceComponent));
