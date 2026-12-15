@@ -369,6 +369,14 @@ struct ShadingSettings
 
 
 [Gen=ShaderStructGen]
+struct DecalsSettings
+{
+	[test=false]
+	Bool enable = true;
+};
+
+
+[Gen=ShaderStructGen]
 struct RayTracingSettings
 {
 	Bool visualizeInstances = false;
@@ -417,6 +425,7 @@ struct RenderViewSettings
 	StochasticDISettings     stochasticDI;
 	SharcSettings            sharc;
 	ShadingSettings          shading;
+	DecalsSettings           decals;
 	RayTracingSettings       rayTracing;
 	UpscalerSettings         upscaler;
 };

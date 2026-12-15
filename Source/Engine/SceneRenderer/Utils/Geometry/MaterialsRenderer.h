@@ -25,6 +25,7 @@ struct MaterialBatchConstants;
 
 struct MaterialRenderCommand
 {
+	lib::HashedString                   name;
 	rdr::PipelineStateID                pipelineState;
 	rdr::GPUPtr<MaterialBatchConstants> materialBatchParams;
 };

@@ -19,6 +19,7 @@
 #include "Terrain/Grass/GrassGeometry.hlsli"
 #include "Terrain/Grass/GrassMaterial.hlsli"
 #include "Materials/MaterialSystem.hlsli"
+#include "GeometryRendering/Decals.hlsli"
 
 
 #define MS_GROUP_SIZE_X 8
@@ -167,6 +168,10 @@ struct InterpolatedVertexData
 	bool hasTangent;
 	TextureCoord uv;
 	float2 uvScale;
+#if PASS_ENABLE_DECALS
+	float3 dPdx;
+	float3 dPdy;
+#endif // PASS_ENABLE_DECALS
 };
 
 
@@ -182,6 +187,13 @@ InterpolatedVertexData Interpolate(in VertexData vertices[3], in Barycentrics ba
 	interpolatedVD.worldLocation = InterpolateAttribute<float3>(vertices[0].worldLocation, vertices[1].worldLocation, vertices[2].worldLocation, barycentrics);
 	interpolatedVD.clipSpace     = InterpolateAttribute<float4>(vertices[0].clipSpace, vertices[1].clipSpace, vertices[2].clipSpace, barycentrics);
 	interpolatedVD.uvScale       = ComputeUVScale(vertices[0].worldLocation, vertices[1].worldLocation, vertices[2].worldLocation, vertices[0].uv, vertices[1].uv, vertices[2].uv);
+
+#if PASS_ENABLE_DECALS
+	const float3 p10 = vertices[1].worldLocation - vertices[0].worldLocation;
+	const float3 p20 = vertices[2].worldLocation - vertices[0].worldLocation;
+	interpolatedVD.dPdx = p10 * barycentrics.duvw_dx[1] + p20 * barycentrics.duvw_dx[2];
+	interpolatedVD.dPdy = p10 * barycentrics.duvw_dy[1] + p20 * barycentrics.duvw_dy[2];
+#endif // PASS_ENABLE_DECALS
 
 	return interpolatedVD;
 }
@@ -241,9 +253,6 @@ MaterialEvaluationParameters CreateMaterialEvalParams(in InterpolatedVertexData 
 }
 
 
-[[shader_struct(MaterialDepthData)]]
-
-
 float ApplyParallax(inout float2 uv, in MaterialDepthData materialDepthData, in SamplerState sampler, in float3 toView, in float2 uvScale, in float minSteps = 10.f, in float maxSteps = 32.f)
 {
 	const float texLevel = 0.f;
@@ -280,9 +289,6 @@ float ApplyParallax(inout float2 uv, in MaterialDepthData materialDepthData, in 
 	const float dist = finalDepth / abs(toView.z);
 	return dist;
 }
-
-
-[[shader_struct(MaterialDepthData)]]
 
 
 float ApplyParallax(inout MaterialEvaluationParameters evalParams, in MaterialDepthData materialDepthData, in SamplerState sampler, in float3 toView, in float2 uvScale, in float minSteps = 10.f, in float maxSteps = 32.f)
@@ -343,7 +349,11 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 #endif // MATERIAL_ENABLE_POM
 #endif // PASS_ENABLE_POM
 
-		const MaterialEvaluationOutput evaluatedMaterial = EvaluateMaterial(materialEvalParams, materialData);
+		MaterialEvaluationOutput evaluatedMaterial = EvaluateMaterial(materialEvalParams, materialData);
+
+#if PASS_ENABLE_DECALS
+		ApplyDecals(PARAMS_EMIT_G_BUFFER->decals, PARAMS_EMIT_G_BUFFER->decalsNum, materialEvalParams, vertexData.dPdx, vertexData.dPdy, INOUT evaluatedMaterial);
+#endif // PASS_ENABLE_DECALS
 
 		GBufferData gBufferData;
 		gBufferData.baseColor          = evaluatedMaterial.baseColor;

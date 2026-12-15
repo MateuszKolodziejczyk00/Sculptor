@@ -159,7 +159,8 @@ enum class ESceneRenderSystem : Flags32
 	RayTracingSystem   = BIT(5),
 	AtmosphereSystem   = BIT(6),
 	TerrainSystem      = BIT(7),
-	NUM                = 8,
+	DecalsSystem       = BIT(8),
+	NUM                = 9,
 
 	PlacementSystem    = TerrainSystem, // Placement system is tightly coupled with terrain rendering, so it shares the same bit
 

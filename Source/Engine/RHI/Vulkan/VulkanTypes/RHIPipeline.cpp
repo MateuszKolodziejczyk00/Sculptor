@@ -2,6 +2,7 @@
 #include "Vulkan/VulkanRHI.h"
 #include "Vulkan/VulkanRHIUtils.h"
 #include "Vulkan/VulkanUtils.h"
+#include "ThreadContext.h"
 
 namespace spt::vulkan
 {
@@ -310,13 +311,10 @@ static VkPipeline BuildGraphicsPipeline(const GraphicsPipelineBuildDefinition& p
 	lib::DynamicArray<VkFormat> colorRTFormats;
 	const VkPipelineRenderingCreateInfo pipelineRenderingInfo = BuildPipelineRenderingInfo(pipelineBuildDef, OUT colorRTFormats);
 
-	constexpr VkPipelineCreateFlags pipelineFlags = VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
-
 	VkPipelineCreateFlags2CreateInfo pipelineFlags2{ VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO };
-	pipelineFlags2.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+	pipelineFlags2.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT | VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR;
 
 	VkGraphicsPipelineCreateInfo pipelineInfo{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
-	pipelineInfo.flags					= pipelineFlags;
 	pipelineInfo.stageCount				= static_cast<Uint32>(shaderStages.size());
 	pipelineInfo.pStages				= shaderStages.data();
 	pipelineInfo.pVertexInputState		= &vertexInputState;
@@ -372,16 +370,13 @@ static VkPipeline BuildComputePipeline(const ComputePipelineBuildDefinition& pip
 {
 	SPT_PROFILER_FUNCTION();
 
-	constexpr VkPipelineCreateFlags pipelineFlags = VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
-
 	VkComputePipelineCreateInfo pipelineInfo{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
-	pipelineInfo.flags				= pipelineFlags;
 	pipelineInfo.stage				= BuildPipelineShaderStageInfo(pipelineBuildDef.computeShaderModule);
 	pipelineInfo.basePipelineHandle	= VK_NULL_HANDLE;
 	pipelineInfo.basePipelineIndex	= 0;
 
 	VkPipelineCreateFlags2CreateInfo pipelineFlags2{ VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO };
-	pipelineFlags2.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+	pipelineFlags2.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT | VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR;
 
 	VulkanStructsLinkedList piplineInfoLinkedList(pipelineInfo);
 	piplineInfoLinkedList.Append(pipelineFlags2);
@@ -505,10 +500,7 @@ static VkPipeline BuildRayTracingPipeline(const RayTracingPipelineBuildDefinitio
 	// Miss shader groups
 	std::generate_n(std::back_inserter(shaderGroups), shadersDef.missModules.size(), [ &shaderIdx ] { return CreateGeneralShaderGroup(shaderIdx++); });
 
-	constexpr VkPipelineCreateFlags pipelineFlags = VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
-
 	VkRayTracingPipelineCreateInfoKHR pipelineInfo{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR };
-	pipelineInfo.flags							= pipelineFlags;
 	pipelineInfo.stageCount						= static_cast<Uint32>(shaderStages.size());
 	pipelineInfo.pStages						= shaderStages.data();
 	pipelineInfo.groupCount						= static_cast<Uint32>(shaderGroups.size());
@@ -516,7 +508,7 @@ static VkPipeline BuildRayTracingPipeline(const RayTracingPipelineBuildDefinitio
 	pipelineInfo.maxPipelineRayRecursionDepth	= pipelineDef.maxRayRecursionDepth;
 
 	VkPipelineCreateFlags2CreateInfo pipelineFlags2{ VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO };
-	pipelineFlags2.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+	pipelineFlags2.flags = VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT | VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR;
 
 	VulkanStructsLinkedList piplineInfoLinkedList(pipelineInfo);
 	piplineInfoLinkedList.Append(pipelineFlags2);
@@ -634,14 +626,17 @@ rhi::PipelineStatistics RHIPipeline::GetPipelineStatistics() const
 
 	SPT_CHECK(IsValid());
 
-	VkPipelineExecutableInfoKHR pipelineExecutableInfo{ VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR };
-    pipelineExecutableInfo.pipeline = GetHandle();
+	TCX_SCRATCH_SCOPE();
 
-	Uint32 statisticsNum = 0;
-	vkGetPipelineExecutableStatisticsKHR(VulkanRHI::GetDeviceHandle(), &pipelineExecutableInfo, &statisticsNum, nullptr);
+	VkPipelineInfoKHR pipelineInfo{ VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR };
+	pipelineInfo.pipeline = GetHandle();
 
-	lib::DynamicArray<VkPipelineExecutableStatisticKHR> statistics(statisticsNum, VkPipelineExecutableStatisticKHR{ VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR });
-	vkGetPipelineExecutableStatisticsKHR(VulkanRHI::GetDeviceHandle(), &pipelineExecutableInfo, &statisticsNum, statistics.data());
+	Uint32 executablesNum = 0;
+	vkGetPipelineExecutablePropertiesKHR(VulkanRHI::GetDeviceHandle(), &pipelineInfo, &executablesNum, nullptr);
+
+	const lib::Span<VkPipelineExecutablePropertiesKHR> executables = tcx::Scratch().AllocateSpanUninitialized<VkPipelineExecutablePropertiesKHR>(executablesNum);
+	std::fill(executables.begin(), executables.end(), VkPipelineExecutablePropertiesKHR{ VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR });
+	vkGetPipelineExecutablePropertiesKHR(VulkanRHI::GetDeviceHandle(), &pipelineInfo, &executablesNum, executables.data());
 
 	rhi::PipelineStatistics outStats;
 
@@ -663,16 +658,31 @@ rhi::PipelineStatistics RHIPipeline::GetPipelineStatistics() const
 		}
 	};
 
-	for (const VkPipelineExecutableStatisticKHR& statistic : statistics)
+	for (Uint32 executableIdx = 0u; executableIdx < executablesNum; ++executableIdx)
 	{
-		const rhi::PipelineStatisticValue value = getStatisticValue(statistic);
+		VkPipelineExecutableInfoKHR pipelineExecutableInfo{ VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR };
+		pipelineExecutableInfo.pipeline        = GetHandle();
+		pipelineExecutableInfo.executableIndex = executableIdx;
 
-		rhi::PipelineStatistic newStat;
-		newStat.name        = statistic.name;
-		newStat.description = statistic.description;
-		newStat.value       = value;
+		Uint32 statisticsNum = 0;
+		vkGetPipelineExecutableStatisticsKHR(VulkanRHI::GetDeviceHandle(), &pipelineExecutableInfo, &statisticsNum, nullptr);
 
-		outStats.statistics.emplace_back(newStat);
+		const lib::Span<VkPipelineExecutableStatisticKHR> statistics = tcx::Scratch().AllocateSpanUninitialized<VkPipelineExecutableStatisticKHR>(statisticsNum);
+		std::fill(statistics.begin(), statistics.end(), VkPipelineExecutableStatisticKHR{ VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR });
+		vkGetPipelineExecutableStatisticsKHR(VulkanRHI::GetDeviceHandle(), &pipelineExecutableInfo, &statisticsNum, statistics.data());
+
+		// Single executable pipelines (compute) keep plain names. Multi-stage pipelines prefix them with the executable (stage) name
+		const lib::String namePrefix = executablesNum > 1u ? lib::String(executables[executableIdx].name) + " " : lib::String();
+
+		for (const VkPipelineExecutableStatisticKHR& statistic : statistics)
+		{
+			rhi::PipelineStatistic newStat;
+			newStat.name        = namePrefix + statistic.name;
+			newStat.description = statistic.description;
+			newStat.value       = getStatisticValue(statistic);
+
+			outStats.statistics.emplace_back(newStat);
+		}
 	}
 
 	return outStats;

@@ -3,6 +3,8 @@
 #include "RenderGraphBuilder.h"
 #include "Utils/ViewRenderingSpec.h"
 #include "SceneRenderSystems/Terrain/Grass/GrassRenderer.h"
+#include "SceneRenderSystems/Decals/DecalsTypes.h"
+#include "GPUDiagnose/Profiler/GPUStatisticsCollector.h"
 
 
 namespace spt::rsc
@@ -170,6 +172,8 @@ BEGIN_SHADER_STRUCT(EmitGBufferConstants)
 	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GPUVisibleMeshlet>, visibleMeshlets)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,           depthTexture)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Uint32>,           visibilityTexture)
+	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GPUDecal>,          decals)
+	SHADER_STRUCT_FIELD(Uint32,                              decalsNum)
 END_SHADER_STRUCT();
 
 BEGIN_SHADER_STRUCT(MaterialBatchConstants)
@@ -181,6 +185,7 @@ END_SHADER_STRUCT();
 BEGIN_SHADER_STRUCT(EmitGBufferPermutation)
 	SHADER_STRUCT_FIELD(MaterialBatchPermutation, MATERIAL_BATCH)
 	SHADER_STRUCT_FIELD(Bool,                     PASS_ENABLE_POM) // True if POMs are generally enabled for the pass
+	SHADER_STRUCT_FIELD(Bool,                     PASS_ENABLE_DECALS)
 END_SHADER_STRUCT();
 
 
@@ -274,7 +279,8 @@ rdr::PipelineStateID CreateMaterialPipeline(const MaterialsPassDefinition& passD
 
 	if constexpr (!std::is_same_v<TPermutationDomain, MaterialBatchNonePermutation>)
 	{
-		permutation.MATERIAL_BATCH = matPermutation;
+		permutation.MATERIAL_BATCH     = matPermutation;
+		permutation.PASS_ENABLE_DECALS = shadingContext.decals.IsValid();
 	}
 
 	return TPSO::GetPermutation(pipelineDef, permutation);
@@ -315,6 +321,7 @@ void AppendGeometryMaterialsRenderCommands(rg::RenderGraphBuilder& graphBuilder,
 		const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, static_cast<Uint32>(materialBatchIdx));
 
 		MaterialRenderCommand& renderCommand = renderCommands.commands.emplace_back();
+		renderCommand.name                = std::format("Material Batch {}", materialBatchIdx);
 		renderCommand.pipelineState       = CreateMaterialPipeline<EmitGBufferPSO>(passDef, materialBatches[materialBatchIdx].permutation);
 		renderCommand.materialBatchParams = std::move(materialBatchParams);
 	}
@@ -332,6 +339,7 @@ void AppendTerrainMaterialsRenderCommand(rg::RenderGraphBuilder& graphBuilder, c
 	const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, batchIdx);
 
 	MaterialRenderCommand& renderCommand = renderCommands.commands.emplace_back();
+	renderCommand.name                = "Terrain Material Batch";
 	renderCommand.pipelineState       = CreateMaterialPipeline<EmitTerrainGBufferPSO>(passDef, materialPermutation);
 	renderCommand.materialBatchParams = std::move(materialBatchParams);
 }
@@ -348,17 +356,27 @@ void AppendGrassMaterialsRenderCommand(rg::RenderGraphBuilder& graphBuilder, con
 	const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, batchIdx);
 
 	MaterialRenderCommand& renderCommand = renderCommands.commands.emplace_back();
+	renderCommand.name                = "Grass Material Batch";
 	renderCommand.pipelineState       = CreateMaterialPipeline<EmitGrassGBufferPSO>(passDef, MaterialBatchNonePermutation{});
 	renderCommand.materialBatchParams = std::move(materialBatchParams);
 }
 
 
-void RecordMaterialRenderCommands(const lib::SharedRef<rdr::RenderContext>& renderContext, rdr::CommandRecorder& recorder, Uint32 groupsPerMaterial, const MaterialRenderCommands& renderCommands)
+void RecordMaterialRenderCommands(const lib::SharedRef<rdr::RenderContext>& renderContext, rdr::CommandRecorder& recorder, const lib::SharedPtr<rdr::GPUStatisticsCollector>& statisticsCollector, Uint32 groupsPerMaterial, const MaterialRenderCommands& renderCommands)
 {
 	SPT_PROFILER_FUNCTION();
 
 	for (const MaterialRenderCommand& renderCommand : renderCommands.commands)
 	{
+		// Separate scope per batch, so each material pipeline gets its own timings and pipeline statistics
+		SPT_GPU_STATISTICS_SCOPE(recorder, statisticsCollector, renderCommand.name);
+#if SPT_ENABLE_PROFILER
+		if (statisticsCollector)
+		{
+			statisticsCollector->SetScopeStatisticsPSO(renderCommand.pipelineState);
+		}
+#endif // SPT_ENABLE_PROFILER
+
 		recorder.BindGraphicsPipeline(renderCommand.pipelineState);
 
 		recorder.BindShaderParams(MaterialBatchConstants::GetStructName(), renderCommand.materialBatchParams.GetDeviceAddress());
@@ -409,7 +427,8 @@ void RenderMaterials(rg::RenderGraphBuilder& graphBuilder, const MaterialsPassDe
 	SPT_PROFILER_FUNCTION();
 
 	const ViewRenderingSpec& viewSpec = passDef.viewSpec;
-	
+	const ShadingViewContext& shadingContext = viewSpec.GetShadingViewContext();
+
 	const math::Vector2u resolution = viewSpec.GetRenderingRes();
 
 	const rg::RGTextureViewHandle materialDepth = material_depth_renderer::CreateMaterialDepthTexture(graphBuilder, resolution);
@@ -444,18 +463,20 @@ void RenderMaterials(rg::RenderGraphBuilder& graphBuilder, const MaterialsPassDe
 	emitGBufferConstants.visibleMeshlets           = passDef.visibleMeshlets;
 	emitGBufferConstants.depthTexture              = passDef.depthTexture;
 	emitGBufferConstants.visibilityTexture         = passDef.visibilityTexture;
+	emitGBufferConstants.decals                    = shadingContext.decals;
+	emitGBufferConstants.decalsNum                 = shadingContext.decalsNum;
 
 	rg::RGRenderPassDefinition renderPassDef = CreateEmitGBufferRenderPassDef(viewSpec, passDef, materialDepth);
 
 	graphBuilder.RenderPass(RG_DEBUG_NAME("Materials Pass"),
 							renderPassDef,
 							rg::ShaderParams(emitGBufferConstants),
-							[resolution, groupsPerMaterial, commands = std::move(renderCommands)](const lib::SharedRef<rdr::RenderContext>& renderContext, rdr::CommandRecorder& recorder)
+							[resolution, groupsPerMaterial, statisticsCollector = graphBuilder.GetGPUStatisticsCollector(), commands = std::move(renderCommands)](const lib::SharedRef<rdr::RenderContext>& renderContext, rdr::CommandRecorder& recorder)
 							{
 								recorder.SetViewport(math::AlignedBox2f(math::Vector2f(0.f, 0.f), resolution.cast<Real32>()), 0.f, 1.f);
 								recorder.SetScissor(math::AlignedBox2u(math::Vector2u(0, 0), resolution));
 
-								RecordMaterialRenderCommands(renderContext, recorder, groupsPerMaterial, commands);
+								RecordMaterialRenderCommands(renderContext, recorder, statisticsCollector, groupsPerMaterial, commands);
 							});
 }
 

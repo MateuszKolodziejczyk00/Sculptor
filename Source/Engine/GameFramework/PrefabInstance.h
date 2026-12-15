@@ -6,6 +6,7 @@
 #include "Containers/PagedGenerationalPool.h"
 #include "MeshPrefab.h"
 #include "LightPrefab.h"
+#include "DecalPrefab.h"
 
 
 namespace spt::gf
@@ -123,6 +124,7 @@ struct PrefabInstance
 
 	MeshEntityHandle  meshes;
 	LightEntityHandle lights;
+	DecalEntityHandle decals;
 
 	EntitiesChunkHandle entities;
 

@@ -221,6 +221,10 @@ struct ShadingViewContext
 
 	GBuffer gBuffer;
 
+	// Decals are sorted by priority (lowest first). Invalid if there are no visible decals
+	rg::RGBufferViewHandle decals;
+	Uint32                 decalsNum = 0u;
+
 	rdr::GPUPtr<ViewShadingParams> viewShadingParams;
 
 	rdr::GPUPtr<SharcCacheParams> sharcCacheParams;

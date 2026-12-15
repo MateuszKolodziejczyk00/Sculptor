@@ -1,0 +1,82 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::PrefabDefinition"
+        ],
+        "spt::as::PrefabDefinition": {
+            "Entities": [
+                {
+                    "Entity": {
+                        "Name": "Floor",
+                        "Location": [ 1.0, 0.0, 0.0 ],
+                        "Rotation": [ 0.0, 0.0, 0.0 ],
+                        "scale": [ 6.0, 6.0, 1.0 ],
+                        "Mesh": "../Meshes/Plane.sptasset",
+                        "Materials": [ "../Materials/Floor.sptasset" ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Cube",
+                        "Location": [ 0.5, 1.5, 0.5 ],
+                        "Rotation": [ 0.0, 0.0, 0.0 ],
+                        "scale": [ 1.0, 1.0, 1.0 ],
+                        "Mesh": "../Meshes/Cube.sptasset",
+                        "Materials": [ "../Materials/Blue.sptasset" ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "FloorDecalMasked",
+                        "Location": [ 0.6, 0.3, 0.0 ],
+                        "Rotation": [ 0.0, -90.0, 0.0 ],
+                        "scale": [ 0.1, 0.5, 0.5 ],
+                        "Material": "../Materials/Holes.sptasset",
+                        "Opacity": 1.0,
+                        "Priority": 0
+                    },
+                    "EntityType": "spt::gf::PrefabDecalEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "FloorDecalOnTop",
+                        "Location": [ 0.9, -0.2, 0.0 ],
+                        "Rotation": [ 90.0, 30.0, 90.0 ],
+                        "scale": [ 0.1, 0.4, 0.4 ],
+                        "Material": "../Materials/TexBaseColor.sptasset",
+                        "Opacity": 0.8,
+                        "Priority": 1
+                    },
+                    "EntityType": "spt::gf::PrefabDecalEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "FloorDecalNormal",
+                        "Location": [ 0.3, -1.0, 0.0 ],
+                        "Rotation": [ 0.0, -90.0, 0.0 ],
+                        "scale": [ 0.1, 0.5, 0.5 ],
+                        "Material": "../Materials/TexNormal.sptasset",
+                        "Opacity": 1.0,
+                        "Priority": 0
+                    },
+                    "EntityType": "spt::gf::PrefabDecalEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "CubeDecal",
+                        "Location": [ 0.0, 1.5, 0.5 ],
+                        "Rotation": [ 0.0, 0.0, 180.0 ],
+                        "scale": [ 0.1, 0.35, 0.35 ],
+                        "Material": "../Materials/TexBaseColor.sptasset",
+                        "Opacity": 1.0,
+                        "Priority": 0
+                    },
+                    "EntityType": "spt::gf::PrefabDecalEntityDefinition"
+                }
+            ]
+        }
+    },
+    "Type": "spt::as::PrefabAsset"
+}

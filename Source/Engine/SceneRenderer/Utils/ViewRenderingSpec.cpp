@@ -1,5 +1,6 @@
 #include "ViewRenderingSpec.h"
 #include "RenderGraphBuilder.h"
+#include "ResourcesManager.h"
 #include "RenderStages/RenderStage.h"
 #include "Utils/TransfersUtils.h"
 #include "ViewRenderSystems/ViewRenderSystem.h"

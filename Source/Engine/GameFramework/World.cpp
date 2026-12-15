@@ -3,6 +3,7 @@
 #include "MeshPrefab.h"
 #include "ChildPrefab.h"
 #include "LightPrefab.h"
+#include "DecalPrefab.h"
 #include "WorldMaterials.h"
 #include "RenderScene.h"
 
@@ -33,6 +34,7 @@ World::World()
 	: prefabs(*(new WorldPrefabs()))
 	, meshes(*(new WorldMeshes()))
 	, lights(*(new WorldLights()))
+	, decals(*(new WorldDecals()))
 	, materials(*(new WorldMaterialSlots()))
 	, entities(*(new WorldEntities()))
 	, m_renderScene(lib::MakeShared<rsc::RenderScene>())
@@ -45,6 +47,7 @@ World::~World()
 	delete &prefabs;
 	delete &meshes;
 	delete &lights;
+	delete &decals;
 	delete &materials;
 	delete &entities;
 	delete &renderSceneSettings;
@@ -278,8 +281,48 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 		SPT_CHECK(light.render.light.IsValid());
 	};
 
+	const auto updateRenderDecal = [&renderScene](DecalEntityHandle decalHandle, DecalEntity& decal)
+	{
+		SPT_CHECK(!!decal.owningPrefab);
+		SPT_CHECK(decal.def.material.IsValid());
+
+		const rsc::DecalData decalData
+		{
+			.transform = decal.owningPrefab->transform.GetAffineTransform() * decal.def.transform.GetAffineTransform(),
+			.material  = decal.def.material->GetMaterialEntity(),
+			.opacity   = decal.def.opacity,
+			.priority  = decal.def.priority
+		};
+
+		if (decal.render.decal.IsValid())
+		{
+			renderScene.decals.decals.GetRef(decal.render.decal) = decalData;
+		}
+		else
+		{
+			decal.render.decal = renderScene.decals.decals.Add(decalData);
+		}
+	};
+
 	const auto preDeleteInstance = [this, &renderScene](PrefabInstanceHandle instanceHandle, PrefabInstance& instance)
 	{
+		DecalEntityHandle currentDecal = instance.decals;
+		while (currentDecal.IsValid())
+		{
+			const DecalEntity& decal = decals.entities.GetRef(currentDecal);
+
+			if (decal.render.decal.IsValid())
+			{
+				renderScene.decals.decals.Delete(decal.render.decal);
+			}
+
+			const DecalEntityHandle nextDecal = decal.next;
+
+			decals.entities.Delete(currentDecal);
+
+			currentDecal = nextDecal;
+		}
+
 		LightEntityHandle currentLight = instance.lights;
 		while (currentLight.IsValid())
 		{
@@ -350,11 +393,13 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 	// Must happen before flushing instances: their deletion destroys material chains that dirty meshes still read
 	meshes.entities.ForEachDirty(updateRenderMesh);
 	lights.entities.ForEachDirty(updateRenderLight);
+	decals.entities.ForEachDirty(updateRenderDecal);
 
 	prefabs.instances.Flush(preDeleteInstance);
 
 	meshes.entities.Flush();
 	lights.entities.Flush();
+	decals.entities.Flush();
 	materials.slots.Flush();
 	entities.chunks.Flush();
 

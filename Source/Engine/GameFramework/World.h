@@ -62,6 +62,7 @@ public:
 	struct WorldPrefabs&       prefabs;
 	struct WorldMeshes&        meshes;
 	struct WorldLights&        lights;
+	struct WorldDecals&        decals;
 	struct WorldMaterialSlots& materials;
 	struct WorldEntities&      entities;
 

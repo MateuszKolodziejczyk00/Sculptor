@@ -1,5 +1,6 @@
 #include "GBufferUtils.h"
 #include "RenderGraphBuilder.h"
+#include "ResourcesManager.h"
 #include "ShaderStructs/ShaderStructs.h"
 
 
