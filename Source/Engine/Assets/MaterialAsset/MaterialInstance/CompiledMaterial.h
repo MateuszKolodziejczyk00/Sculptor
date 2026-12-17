@@ -8,7 +8,8 @@
 namespace spt::rdr
 {
 class TextureView;
-} // spt::as
+struct RendererResourceName;
+} // spt::rdr
 
 
 namespace spt::as
@@ -75,5 +76,7 @@ public:
 	lib::MTHandle<DDCLoadedBin>      blob;
 };
 
+
+lib::SharedPtr<rdr::TextureView> CreateMaterialTexture(const rdr::RendererResourceName& name, const MaterialTextureDefinition& textureDef, lib::MTHandle<DDCLoadedBin> blob);
 
 } // spt::as

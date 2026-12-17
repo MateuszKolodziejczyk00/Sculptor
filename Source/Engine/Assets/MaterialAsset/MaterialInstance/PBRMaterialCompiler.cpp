@@ -1,5 +1,6 @@
 #include "PBRMaterialCompiler.h"
 #include "CompiledMaterial.h"
+#include "MaterialTexturesCompiler.h"
 #include "MathUtils.h"
 #include "Pipelines/PSOsLibraryTypes.h"
 #include "RenderGraphResourcesPool.h"
@@ -8,13 +9,10 @@
 #include "Types/Texture.h"
 #include "ResourcesManager.h"
 #include "RenderGraphBuilder.h"
-#include "GPUApi.h"
-#include "Loaders/TextureLoader.h"
 #include "PBRMaterialInstance.h"
 #include "Bindless/BindlessTypes.h"
 #include "Loaders/GLTF.h"
 #include "AssetsSystem.h"
-#include "Compression/TextureCompressor.h"
 
 
 SPT_DEFINE_LOG_CATEGORY(PBRMaterialCompiler, true);
@@ -57,244 +55,6 @@ static void CompilePBRMaterialTextures(rg::RenderGraphBuilder& graphBuilder, mat
 }
 
 
-BEGIN_SHADER_STRUCT(GenerateDepthMapFromNormalsConstants)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         alpha)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, normals)
-	SHADER_STRUCT_FIELD(Real32,                            maxDepthCm)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<Real32>,         rwDepth)
-END_SHADER_STRUCT();
-
-
-SIMPLE_COMPUTE_PSO(GenerateDepthMapFromNormalsPSO, "Sculptor/Materials/GenerateDepthMapFromNormals.hlsl", GenerateCS);
-
-
-static rg::RGTextureViewHandle GenerateHeightMapFromNormals(rg::RenderGraphBuilder& graphBuilder, rg::RGTextureViewHandle normals, rg::RGTextureViewHandle alpha, Real32 maxDepthCm)
-{
-	SPT_PROFILER_FUNCTION();
-
-	SPT_CHECK(normals.IsValid());
-
-	const math::Vector2u resolution = normals->GetResolution2D();
-	const Uint32 mipLevelsNum = rhi::texture_utils::ComputeBlockCompressedMipsNumForResolution(resolution);
-	const rg::RGTextureViewHandle depth = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Depth Map"), rg::TextureDef(resolution, rhi::EFragmentFormat::R8_UN_Float).SetMipLevelsNum(mipLevelsNum));
-
-	GenerateDepthMapFromNormalsConstants constants;
-	constants.normals    = normals;
-	constants.alpha      = alpha;
-	constants.maxDepthCm = maxDepthCm;
-	constants.rwDepth    = depth;
-
-	graphBuilder.Dispatch(RG_DEBUG_NAME("Generate Depth Map From Normals"),
-						  GenerateDepthMapFromNormalsPSO::pso,
-						  math::Vector3u(math::Utils::DivideCeil(resolution.x(), 16u), math::Utils::DivideCeil(resolution.y(), 16u), 1u),
-						  constants);
-
-	return depth;
-}
-
-
-BEGIN_SHADER_STRUCT(GenerateOcclusionMapConstants)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,            alpha)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2DRef<Real32>,         depth)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2DRef<math::Vector4f>, normals)
-	SHADER_STRUCT_FIELD(Real32,                               maxDepthCm)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2DRef<Real32>,         rwOcclusion)
-END_SHADER_STRUCT();
-
-
-SIMPLE_COMPUTE_PSO(GenerateOcclusionMapPSO, "Sculptor/Materials/GenerateOcclusionMap.hlsl", GenerateCS);
-
-
-static rg::RGTextureViewHandle GenerateOcclusionMap(rg::RenderGraphBuilder& graphBuilder, rg::RGTextureViewHandle depth, rg::RGTextureViewHandle normals, rg::RGTextureViewHandle alpha, Real32 maxDepthCm)
-{
-	SPT_PROFILER_FUNCTION();
-
-	SPT_CHECK(depth.IsValid());
-
-	const math::Vector2u resolution = depth->GetResolution2D();
-	const Uint32 mipLevelsNum = rhi::texture_utils::ComputeBlockCompressedMipsNumForResolution(resolution);
-	const rg::RGTextureViewHandle occlusion = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Occlusion Map"), rg::TextureDef(resolution, rhi::EFragmentFormat::R8_UN_Float).SetMipLevelsNum(mipLevelsNum));
-
-	GenerateOcclusionMapConstants constants;
-	constants.alpha       = alpha;
-	constants.depth       = depth;
-	constants.normals     = normals;
-	constants.maxDepthCm  = maxDepthCm;
-	constants.rwOcclusion = occlusion;
-
-	graphBuilder.Dispatch(RG_DEBUG_NAME("Generate Occlusion Map"),
-						  GenerateOcclusionMapPSO::pso,
-						  math::Vector3u(math::Utils::DivideCeil(resolution.x(), 16u), math::Utils::DivideCeil(resolution.y(), 16u), 1u),
-						  constants);
-
-	return occlusion;
-}
-
-
-BEGIN_SHADER_STRUCT(GeneratePBRTexturesMipsConstants)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         inAlpha)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, inBaseColor)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, inMetallicRoughness)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector2f>, inNormals)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, inEmissive)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         inDepth)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         inOcclusion)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         inDisplacement)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<Real32>,         rwAlpha)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, rwBaseColor)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, rwMetallicRoughness)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector2f>, rwNormals)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, rwEmissive)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<Real32>,         rwDepth)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<Real32>,         rwOcclusion)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<Real32>,         rwDisplacement)
-END_SHADER_STRUCT();
-
-
-SIMPLE_COMPUTE_PSO(GeneratePBRTexturesMipsPSO, "Sculptor/Materials/GeneratePBRTexturesMips.hlsl", GeneratePBRTexturesMipsCS)
-
-
-static void GeneratePBRTexturesMips(rg::RenderGraphBuilder& graphBuilder, math::Vector2u dispatchSize, const GeneratePBRTexturesMipsConstants& constants)
-{
-	SPT_PROFILER_FUNCTION();
-
-	const math::Vector3u dispatchGroupsNum(math::Utils::DivideCeil(dispatchSize.x(), 16u), math::Utils::DivideCeil(dispatchSize.y(), 16u), 1u);
-
-	graphBuilder.Dispatch(RG_DEBUG_NAME("Generate PBR Textures Misp"),
-						  GeneratePBRTexturesMipsPSO::pso,
-						  dispatchGroupsNum,
-						  constants);
-}
-
-
-static lib::SharedPtr<rdr::TextureView> TryLoadTexture(const lib::Path& path)
-{
-	const rhi::ETextureUsage loadedTexturesUsage = lib::Flags(rhi::ETextureUsage::SampledTexture, rhi::ETextureUsage::TransferDest, rhi::ETextureUsage::TransferDest);
-
-	lib::SharedPtr<rdr::Texture> loadedTexture;
-
-	if (!path.empty())
-	{
-		loadedTexture = gfx::TextureLoader::LoadTexture(path.generic_string(), loadedTexturesUsage);
-
-		if (!loadedTexture)
-		{
-			SPT_LOG_ERROR(PBRMaterialCompiler, "Failed to load texture from path: {}", path.generic_string());
-		}
-	}
-
-	return loadedTexture ? loadedTexture->CreateView(RENDERER_RESOURCE_NAME(path.generic_string())) : lib::SharedPtr<rdr::TextureView>{};
-}
-
-
-template<typename DownloadMipFunc>
-static lib::Span<lib::Span<Byte>> GenericDownloadMipsImpl(const DownloadMipFunc& downloadFunc, lib::MemoryArena& arena, lib::Span<lib::SharedPtr<rdr::Buffer>> mipsData, rg::RGTextureViewHandle textureView)
-{
-	SPT_PROFILER_FUNCTION();
-
-	if (!textureView.IsValid())
-	{
-		return {};
-	}
-
-	SPT_CHECK(mipsData.size() >= 1u);
-
-	const math::Vector2u resolution = textureView->GetResolution2D();
-
-	lib::Span<lib::Span<Byte>> compressedMips = arena.AllocateSpanUninitialized<lib::Span<Byte>>(mipsData.size());
-
-	for (Uint32 mipIdx = 0u; mipIdx < compressedMips.size(); ++mipIdx)
-	{
-		const math::Vector2u mipResolution = math::Utils::ComputeMipResolution(resolution, mipIdx);
-
-		const rhi::RHIMappedByteBuffer mipData(mipsData[mipIdx]->GetRHI());
-
-		compressedMips[mipIdx] = downloadFunc(arena, mipData.GetSpan(), mipResolution);
-	}
-
-	return compressedMips;
-}
-
-
-static lib::Span<lib::Span<Byte>> DownloadMipsAsBC1(lib::MemoryArena& arena, lib::Span<lib::SharedPtr<rdr::Buffer>> mipsData, rg::RGTextureViewHandle textureView)
-{
-	SPT_PROFILER_FUNCTION();
-
-	const auto downloadBC1 = [](lib::MemoryArena& arena, lib::Span<const Byte> mipData, math::Vector2u mipResolution) -> lib::Span<Byte>
-	{
-		SPT_CHECK(mipData.size() == mipResolution.x() * mipResolution.y() * 4u); // RGBA8
-
-		const Uint64 sizeBC1 = gfx::compressor::ComputeCompressedSizeBC1(mipResolution);
-		lib::Span<Byte> mipDataBC1 = arena.AllocateSpanUninitialized<Byte>(sizeBC1);
-
-		gfx::compressor::CompressSurfaceToBC1(mipDataBC1, gfx::compressor::Surface2D{ mipResolution, mipData });
-
-		return mipDataBC1;
-	};
-
-	return GenericDownloadMipsImpl(downloadBC1, arena, mipsData, textureView);
-}
-
-
-static lib::Span<lib::Span<Byte>> DownloadMipsAsBC4(lib::MemoryArena& arena, lib::Span<lib::SharedPtr<rdr::Buffer>> mipsData, rg::RGTextureViewHandle textureView)
-{
-	SPT_PROFILER_FUNCTION();
-
-	const auto downloadBC4 = [](lib::MemoryArena& arena, lib::Span<const Byte> mipData, math::Vector2u mipResolution) -> lib::Span<Byte>
-	{
-		SPT_CHECK(mipData.size() == mipResolution.x() * mipResolution.y()); // R8
-
-		const Uint64 sizeBC4 = gfx::compressor::ComputeCompressedSizeBC4(mipResolution);
-		lib::Span<Byte> mipDataBC4 = arena.AllocateSpanUninitialized<Byte>(sizeBC4);
-
-		gfx::compressor::CompressSurfaceToBC4(mipDataBC4, gfx::compressor::Surface2D{ mipResolution, mipData });
-
-		return mipDataBC4;
-	};
-
-	return GenericDownloadMipsImpl(downloadBC4, arena, mipsData, textureView);
-}
-
-
-static lib::Span<lib::Span<Byte>> DownloadMipsAsBC5(lib::MemoryArena& arena, lib::Span<lib::SharedPtr<rdr::Buffer>> mipsData, rg::RGTextureViewHandle textureView)
-{
-	SPT_PROFILER_FUNCTION();
-
-	const auto downloadBC5 = [](lib::MemoryArena& arena, lib::Span<const Byte> mipData, math::Vector2u mipResolution) -> lib::Span<Byte>
-	{
-		SPT_CHECK(mipData.size() == mipResolution.x() * mipResolution.y() * 2u); // RG8
-
-		const Uint64 sizeBC5 = gfx::compressor::ComputeCompressedSizeBC5(mipResolution);
-		lib::Span<Byte> mipDataBC5 = arena.AllocateSpanUninitialized<Byte>(sizeBC5);
-
-		gfx::compressor::CompressSurfaceToBC5(mipDataBC5, gfx::compressor::Surface2D{ mipResolution, mipData });
-
-		return mipDataBC5;
-	};
-
-	return GenericDownloadMipsImpl(downloadBC5, arena, mipsData, textureView);
-}
-
-
-SPT_MAYBE_UNUSED
-static lib::Span<lib::Span<Byte>> DownloadMipsUncompressed(lib::MemoryArena& arena, lib::Span<lib::SharedPtr<rdr::Buffer>> mipsData, rg::RGTextureViewHandle textureView)
-{
-	SPT_PROFILER_FUNCTION();
-
-	const auto downloadUncompressed = [](lib::MemoryArena& arena, lib::Span<const Byte> mipData, math::Vector2u mipResolution) -> lib::Span<Byte>
-	{
-		SPT_CHECK(mipData.size() == mipResolution.x() * mipResolution.y() * 4u); // RGBA8
-
-		lib::Span<Byte> mipDataCopy = arena.AllocateSpanUninitialized<Byte>(mipData.size());
-		std::memcpy(mipDataCopy.data(), mipData.data(), mipData.size());
-
-		return mipDataCopy;
-	};
-
-	return GenericDownloadMipsImpl(downloadUncompressed, arena, mipsData, textureView);
-}
-
-
 struct PBRMaterialCompilationInput
 {
 	lib::SharedPtr<rdr::TextureView> baseColorTex;
@@ -328,8 +88,6 @@ static lib::DynamicArray<Byte> CompilePBRMaterialImpl(const AssetInstance& asset
 {
 	SPT_PROFILER_FUNCTION();
 
-	lib::MemoryArena tempArena("PBR Material Compilation Arena", 1024u * 1024u, 512u * 1024u * 1024u);
-
 	PBRMaterialDataHeader headerData;
 	headerData.baseColorFactor    = compilationInput.baseColorFactor;
 	headerData.metallicFactor     = compilationInput.metallicFactor;
@@ -344,14 +102,15 @@ static lib::DynamicArray<Byte> CompilePBRMaterialImpl(const AssetInstance& asset
 	headerData.contributeToDI     = (compilationInput.emissionFactor != math::Vector3f::Zero() && compilationInput.contributeToDI) ? 1u : 0u;
 
 	lib::DynamicArray<Byte> compiledData;
-	compiledData.resize(sizeof(PBRMaterialDataHeader));
 
 	const Bool usesAnyTexture = compilationInput.baseColorTex || compilationInput.metallicRoughnessTex || compilationInput.roughnessTex || compilationInput.normalsTex || compilationInput.emissiveTex || compilationInput.depthTex || compilationInput.displacementTex;
 
 	if (usesAnyTexture)
 	{
+		TCX_SCRATCH_SCOPE();
+
 		rg::RenderGraphResourcesPool renderResourcesPool;
-		rg::RenderGraphBuilder graphBuilder(tempArena, renderResourcesPool);
+		rg::RenderGraphBuilder graphBuilder(tcx::Scratch(), renderResourcesPool);
 
 		math::Vector2u maxDimentions = math::Vector2u::Zero();
 
@@ -434,229 +193,21 @@ static lib::DynamicArray<Byte> CompilePBRMaterialImpl(const AssetInstance& asset
 			occlusion = GenerateOcclusionMap(graphBuilder, depth, loadedNormals, alpha, compilationInput.maxDepthCm);
 		}
 
-		const Uint32 maxMipLevelsNum = rhi::texture_utils::ComputeMipLevelsNumForResolution(maxDimentions);
+		MaterialTexturesCompiler texturesCompiler(tcx::Scratch(), graphBuilder);
+		texturesCompiler.AddTexture(headerData.baseColorTexture,         baseColor,         rhi::EFragmentFormat::BC1_sRGB, EMaterialMipsFilter::SRGB,           alpha);
+		texturesCompiler.AddTexture(headerData.metallicRoughnessTexture, metallicRoughness, rhi::EFragmentFormat::BC1_UN,   EMaterialMipsFilter::Linear,         alpha);
+		texturesCompiler.AddTexture(headerData.normalsTexture,           normals,           rhi::EFragmentFormat::BC5_UN,   EMaterialMipsFilter::TangentNormals, alpha);
+		texturesCompiler.AddTexture(headerData.emissiveTexture,          emissive,          rhi::EFragmentFormat::BC1_sRGB, EMaterialMipsFilter::SRGB,           alpha);
+		texturesCompiler.AddTexture(headerData.alphaTexture,             alpha,             rhi::EFragmentFormat::BC4_UN,   EMaterialMipsFilter::Box);
+		texturesCompiler.AddTexture(headerData.depthTexture,             depth,             rhi::EFragmentFormat::BC4_UN,   EMaterialMipsFilter::Linear,         alpha);
+		texturesCompiler.AddTexture(headerData.occlusionTexture,         occlusion,         rhi::EFragmentFormat::BC4_UN,   EMaterialMipsFilter::Linear,         alpha);
+		texturesCompiler.AddTexture(headerData.displacementTexture,      displacement,      rhi::EFragmentFormat::BC4_UN,   EMaterialMipsFilter::Linear,         alpha);
 
-		const auto createTextureMipViews = [&](rg::RGTextureViewHandle texture) -> lib::ManagedSpan<rg::RGTextureViewHandle>
-		{
-			lib::ManagedSpan<rg::RGTextureViewHandle> mipViews = tempArena.AllocateArray<rg::RGTextureViewHandle>(maxMipLevelsNum);
-
-			if (texture.IsValid())
-			{
-				const Uint32 mipLevelsNum = texture->GetMipLevelsNum();
-				const Uint32 idxOffset = maxMipLevelsNum - mipLevelsNum ;
-
-				for (Uint32 mipIdx = 0u; mipIdx < mipLevelsNum; ++mipIdx)
-				{
-					mipViews[idxOffset + mipIdx] = graphBuilder.CreateTextureMipView(texture, mipIdx);
-				}
-			}
-
-			return mipViews;
-		};
-
-		const lib::ManagedSpan<rg::RGTextureViewHandle> baseColorMipViews         = createTextureMipViews(baseColor);
-		const lib::ManagedSpan<rg::RGTextureViewHandle> metallicRoughnessMipViews = createTextureMipViews(metallicRoughness);
-		const lib::ManagedSpan<rg::RGTextureViewHandle> normalsMipViews           = createTextureMipViews(normals);
-		const lib::ManagedSpan<rg::RGTextureViewHandle> emissiveMipViews          = createTextureMipViews(emissive);
-		const lib::ManagedSpan<rg::RGTextureViewHandle> alphaMipViews             = createTextureMipViews(alpha);
-		const lib::ManagedSpan<rg::RGTextureViewHandle> depthMipViews             = createTextureMipViews(depth);
-		const lib::ManagedSpan<rg::RGTextureViewHandle> occlusionMipViews         = createTextureMipViews(occlusion);
-		const lib::ManagedSpan<rg::RGTextureViewHandle> displacementMipViews      = createTextureMipViews(displacement);
-
-		for (Uint32 dstMipViewIdx = 1u; dstMipViewIdx < maxMipLevelsNum; ++dstMipViewIdx)
-		{
-			const Uint32 srcMipViewIdx = dstMipViewIdx - 1u;
-
-			math::Vector2u dispatchSize = math::Vector2u::Zero();
-
-			GeneratePBRTexturesMipsConstants mipGenConstants;
-
-			if (alphaMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inAlpha = alphaMipViews[srcMipViewIdx];
-				mipGenConstants.rwAlpha = alphaMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(alphaMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			if (baseColorMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inBaseColor = baseColorMipViews[srcMipViewIdx];
-				mipGenConstants.rwBaseColor = baseColorMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(baseColorMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			if (metallicRoughnessMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inMetallicRoughness = metallicRoughnessMipViews[srcMipViewIdx];
-				mipGenConstants.rwMetallicRoughness = metallicRoughnessMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(metallicRoughnessMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			if (normalsMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inNormals = normalsMipViews[srcMipViewIdx];
-				mipGenConstants.rwNormals = normalsMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(normalsMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			if (emissiveMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inEmissive = emissiveMipViews[srcMipViewIdx];
-				mipGenConstants.rwEmissive = emissiveMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(emissiveMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			if (depthMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inDepth = depthMipViews[srcMipViewIdx];
-				mipGenConstants.rwDepth = depthMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(depthMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			if (occlusionMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inOcclusion = occlusionMipViews[srcMipViewIdx];
-				mipGenConstants.rwOcclusion = occlusionMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(occlusionMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			if (displacementMipViews[srcMipViewIdx])
-			{
-				mipGenConstants.inDisplacement = displacementMipViews[srcMipViewIdx];
-				mipGenConstants.rwDisplacement = displacementMipViews[dstMipViewIdx];
-				dispatchSize = dispatchSize.cwiseMax(displacementMipViews[dstMipViewIdx]->GetResolution2D());
-			}
-
-			GeneratePBRTexturesMips(graphBuilder, dispatchSize, mipGenConstants);
-		}
-
-		const auto stageMipsData = [&](const lib::Span<rg::RGTextureViewHandle>& mipViews) -> lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>>
-		{
-			Uint32 firstValidMipIdx = 0u;
-			while (firstValidMipIdx < maxMipLevelsNum && !mipViews[firstValidMipIdx])
-			{
-				++firstValidMipIdx;
-			}
-
-			// Count valid mips (texture might have "empty" mips at the beginning if it's smaller than max texture size)
-			Uint32 mipsNum = 0u;
-			for (Uint32 mipIdx = firstValidMipIdx; mipIdx < maxMipLevelsNum; ++mipIdx)
-			{
-				if (mipViews[mipIdx])
-				{
-					++mipsNum;
-				}
-			}
-
-			lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> mipsData;
-
-			if (mipsNum > 0u)
-			{
-				mipsData = tempArena.AllocateArray<lib::SharedPtr<rdr::Buffer>>(mipsNum);
-
-				for (Uint32 mipIdx = 0u; mipIdx < mipsNum; ++mipIdx)
-				{
-					mipsData[mipIdx] = graphBuilder.DownloadTextureToBuffer(RG_DEBUG_NAME("Download Mip Data"), mipViews[firstValidMipIdx + mipIdx]);
-				}
-			}
-
-			return mipsData;
-		};
-
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> baseColorMipsStagedData         = stageMipsData(baseColorMipViews);
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> metallicRoughnessMipsStagedData = stageMipsData(metallicRoughnessMipViews);
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> normalsMipsStagedData           = stageMipsData(normalsMipViews);
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> emissiveMipsStagedData          = stageMipsData(emissiveMipViews);
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> alphaMipsStagedData             = stageMipsData(alphaMipViews);
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> depthMipsStagedData             = stageMipsData(depthMipViews);
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> occlusionMipsStagedData         = stageMipsData(occlusionMipViews);
-		const lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> displacementMipsStagedData      = stageMipsData(displacementMipViews);
-
-		graphBuilder.Execute();
-
-		rdr::GPUApi::WaitIdle();
-
-		const Uint32 texturesDataOffset = static_cast<Uint32>(compiledData.size());
-		Uint32 accumulatedDataOffset = texturesDataOffset;
-
-		const lib::Span<lib::Span<Byte>> baseColorMipsData         = DownloadMipsAsBC1(tempArena, baseColorMipsStagedData, baseColor);
-		const lib::Span<lib::Span<Byte>> metallicRoughnessMipsData = DownloadMipsAsBC1(tempArena, metallicRoughnessMipsStagedData, metallicRoughness);
-		const lib::Span<lib::Span<Byte>> normalsMipsData           = DownloadMipsAsBC5(tempArena, normalsMipsStagedData, normals);
-		const lib::Span<lib::Span<Byte>> emissiveMipsData          = DownloadMipsAsBC1(tempArena, emissiveMipsStagedData, emissive);
-		const lib::Span<lib::Span<Byte>> alphaMipsData             = DownloadMipsAsBC4(tempArena, alphaMipsStagedData, alpha);
-		const lib::Span<lib::Span<Byte>> depthMipsData             = DownloadMipsAsBC4(tempArena, depthMipsStagedData, depth);
-		const lib::Span<lib::Span<Byte>> occlusionMipsData         = DownloadMipsAsBC4(tempArena, occlusionMipsStagedData, occlusion);
-		const lib::Span<lib::Span<Byte>> displacementMipsData      = DownloadMipsAsBC4(tempArena, displacementMipsStagedData, displacement);
-
-		const auto cacheTextureDefinition = [](MaterialTextureDefinition& textureDefinition, const rg::RGTextureViewHandle& textureView, rhi::EFragmentFormat format, lib::Span<const lib::Span<Byte>> mipsData)
-		{
-			if (textureView)
-			{
-				textureDefinition.resolution   = textureView->GetResolution2D();
-				textureDefinition.format       = format;
-				textureDefinition.mipLevelsNum = static_cast<Uint32>(mipsData.size());
-			}
-		};
-
-		cacheTextureDefinition(headerData.baseColorTexture, baseColor,                 rhi::EFragmentFormat::BC1_sRGB, baseColorMipsData);
-		cacheTextureDefinition(headerData.metallicRoughnessTexture, metallicRoughness, rhi::EFragmentFormat::BC1_UN,   metallicRoughnessMipsData);
-		cacheTextureDefinition(headerData.normalsTexture, normals,                     rhi::EFragmentFormat::BC5_UN,   normalsMipsData);
-		cacheTextureDefinition(headerData.emissiveTexture, emissive,                   rhi::EFragmentFormat::BC1_sRGB, emissiveMipsData);
-		cacheTextureDefinition(headerData.alphaTexture, alpha,                         rhi::EFragmentFormat::BC4_UN,   alphaMipsData);
-		cacheTextureDefinition(headerData.depthTexture, depth,                         rhi::EFragmentFormat::BC4_UN,   depthMipsData);
-		cacheTextureDefinition(headerData.occlusionTexture, occlusion,                 rhi::EFragmentFormat::BC4_UN,   occlusionMipsData);
-		cacheTextureDefinition(headerData.displacementTexture, displacement,           rhi::EFragmentFormat::BC4_UN,   displacementMipsData);
-
-		const auto accmulateTextureOffset = [&accumulatedDataOffset](MaterialTextureDefinition& textureDef, lib::Span<const lib::Span<Byte>> mipsData)
-		{
-			SPT_CHECK(mipsData.size() < MaterialTextureDefinition::s_maxMipLevelsNum);
-
-			Uint32 mipsOffset = accumulatedDataOffset;
-			for (Uint32 mipIdx = 0u; mipIdx < mipsData.size(); ++mipIdx)
-			{
-				const lib::Span<Byte>& mipData = mipsData[mipIdx];
-				const Uint32 mipSize = static_cast<Uint32>(mipData.size());
-
-				textureDef.mipLevels[mipIdx] = MaterialTextureMipDefinition{.dataOffset = mipsOffset, .dataSize = mipSize};
-
-				mipsOffset            += static_cast<Uint32>(mipSize);
-				accumulatedDataOffset += static_cast<Uint32>(mipSize);
-			}
-		};
-
-		accmulateTextureOffset(headerData.baseColorTexture, baseColorMipsData);
-		accmulateTextureOffset(headerData.metallicRoughnessTexture, metallicRoughnessMipsData);
-		accmulateTextureOffset(headerData.normalsTexture, normalsMipsData);
-		accmulateTextureOffset(headerData.emissiveTexture, emissiveMipsData);
-		accmulateTextureOffset(headerData.alphaTexture, alphaMipsData);
-		accmulateTextureOffset(headerData.depthTexture, depthMipsData);
-		accmulateTextureOffset(headerData.occlusionTexture, occlusionMipsData);
-		accmulateTextureOffset(headerData.displacementTexture, displacementMipsData);
-
-		compiledData.resize(accumulatedDataOffset);
-
-		const auto downloadMipsData = [&compiledData](const MaterialTextureDefinition& texture, lib::Span<const lib::Span<Byte>> mipsData)
-		{
-			for (Uint32 mipIdx = 0u; mipIdx < mipsData.size(); ++mipIdx)
-			{
-				const lib::Span<Byte> mipData(mipsData[mipIdx]);
-
-				const MaterialTextureMipDefinition& mip = texture.mipLevels[mipIdx];
-
-				SPT_CHECK(mip.dataSize == mipData.size());
-
-				std::memcpy(compiledData.data() + mip.dataOffset, mipData.data(), mipData.size());
-			}
-		};
-
-		downloadMipsData(headerData.baseColorTexture, baseColorMipsData);
-		downloadMipsData(headerData.metallicRoughnessTexture, metallicRoughnessMipsData);
-		downloadMipsData(headerData.normalsTexture, normalsMipsData);
-		downloadMipsData(headerData.emissiveTexture, emissiveMipsData);
-		downloadMipsData(headerData.alphaTexture, alphaMipsData);
-		downloadMipsData(headerData.depthTexture, depthMipsData);
-		downloadMipsData(headerData.occlusionTexture, occlusionMipsData);
-		downloadMipsData(headerData.displacementTexture, displacementMipsData);
+		compiledData = texturesCompiler.Compile(sizeof(PBRMaterialDataHeader));
+	}
+	else
+	{
+		compiledData.resize(sizeof(PBRMaterialDataHeader));
 	}
 
 	std::memcpy(compiledData.data(), &headerData, sizeof(PBRMaterialDataHeader));
