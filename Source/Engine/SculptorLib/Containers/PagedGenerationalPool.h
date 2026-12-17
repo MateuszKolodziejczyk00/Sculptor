@@ -320,6 +320,13 @@ public:
 
 					if (pagePendingDeletes != 0ull)
 					{
+						// Destroyed instances must not be visited by ForEachDirty
+						const Uint64 prevPageIsDirty = page.isDirty.fetch_and(~pagePendingDeletes);
+						if ((prevPageIsDirty & ~pagePendingDeletes) == 0ull)
+						{
+							node.isAnyDirty &= ~(1ull << pageIdxInNode);
+						}
+
 						{
 							Uint64 pageMask = pagePendingDeletes;
 							while (pageMask != 0ull)

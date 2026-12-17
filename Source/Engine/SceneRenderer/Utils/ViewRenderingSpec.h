@@ -21,6 +21,7 @@ class DepthCullingDS;
 struct ViewShadingParams;
 struct SharcCacheParams;
 struct VolumetricFogParams;
+struct GPUDecalsViewData;
 class RenderStageBase;
 class ViewRenderSystem;
 
@@ -111,6 +112,7 @@ enum class ERenderViewEntry
 	RenderParticipatingMedia,
 	RenderToShadowMap,
 	RenderGI,
+	PrepareMaterialsPass,
 	BuildLightsTiles,
 	RenderVolumetricClouds,
 	RenderVariableRateTexture,
@@ -127,6 +129,13 @@ namespace RenderViewEntryDelegates
 struct RenderAerialPerspectiveData
 {
 	const VolumetricFogParams* fogParams = nullptr;
+};
+
+struct PrepareMaterialsPassData
+{
+	// Built from depth before POM offset
+	rg::RGTextureViewHandle hiZ;
+	rg::RGTextureViewHandle nearestDepthMips;
 };
 
 struct RenderSceneDebugLayerData
@@ -221,9 +230,8 @@ struct ShadingViewContext
 
 	GBuffer gBuffer;
 
-	// Decals are sorted by priority (lowest first). Invalid if there are no visible decals
-	rg::RGBufferViewHandle decals;
-	Uint32                 decalsNum = 0u;
+	// Invalid if decals are disabled or scene has no decals
+	rdr::GPUPtr<GPUDecalsViewData> decals;
 
 	rdr::GPUPtr<ViewShadingParams> viewShadingParams;
 

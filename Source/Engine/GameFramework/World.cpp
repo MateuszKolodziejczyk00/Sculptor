@@ -297,6 +297,7 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 		if (decal.render.decal.IsValid())
 		{
 			renderScene.decals.decals.GetRef(decal.render.decal) = decalData;
+			renderScene.decals.decals.MarkAsDirty(decal.render.decal);
 		}
 		else
 		{

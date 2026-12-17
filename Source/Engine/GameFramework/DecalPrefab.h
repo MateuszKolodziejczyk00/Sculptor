@@ -3,7 +3,7 @@
 #include "Entities/PrefabEntity.h"
 #include "GamePrefab.h"
 #include "MaterialAsset.h"
-#include "Decals/DecalsStorage.h"
+#include "Decals/RenderSceneDecals.h"
 
 
 namespace spt::gf

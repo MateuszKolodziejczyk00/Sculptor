@@ -172,8 +172,7 @@ BEGIN_SHADER_STRUCT(EmitGBufferConstants)
 	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GPUVisibleMeshlet>, visibleMeshlets)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,           depthTexture)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Uint32>,           visibilityTexture)
-	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GPUDecal>,          decals)
-	SHADER_STRUCT_FIELD(Uint32,                              decalsNum)
+	SHADER_STRUCT_FIELD(rdr::GPUPtr<GPUDecalsViewData>,      decals)
 END_SHADER_STRUCT();
 
 BEGIN_SHADER_STRUCT(MaterialBatchConstants)
@@ -464,7 +463,6 @@ void RenderMaterials(rg::RenderGraphBuilder& graphBuilder, const MaterialsPassDe
 	emitGBufferConstants.depthTexture              = passDef.depthTexture;
 	emitGBufferConstants.visibilityTexture         = passDef.visibilityTexture;
 	emitGBufferConstants.decals                    = shadingContext.decals;
-	emitGBufferConstants.decalsNum                 = shadingContext.decalsNum;
 
 	rg::RGRenderPassDefinition renderPassDef = CreateEmitGBufferRenderPassDef(viewSpec, passDef, materialDepth);
 

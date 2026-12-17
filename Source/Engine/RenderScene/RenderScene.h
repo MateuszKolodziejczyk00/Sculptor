@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Lights/LightingScene.h"
-#include "Decals/DecalsStorage.h"
+#include "Decals/RenderSceneDecals.h"
 #include "Materials/MaterialsRenderingCommon.h"
 #include "RayTracing/RTScene.h"
 #include "RenderSceneMacros.h"
@@ -74,7 +74,7 @@ public:
 
 	LightingScene lighting;
 
-	DecalsStorage decals;
+	RenderSceneDecals decals;
 
 	RenderSceneSettings settings;
 

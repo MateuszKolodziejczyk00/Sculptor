@@ -24,7 +24,7 @@ public:
 
 private:
 
-	void CollectVisibleDecals(rg::RenderGraphBuilder& graphBuilder, const RenderScene& renderScene, ViewRenderingSpec& viewSpec);
+	void BuildViewDecalsClusters(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const RenderViewEntryContext& context) const;
 };
 
 } // spt::rsc

@@ -352,7 +352,8 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 		MaterialEvaluationOutput evaluatedMaterial = EvaluateMaterial(materialEvalParams, materialData);
 
 #if PASS_ENABLE_DECALS
-		ApplyDecals(PARAMS_EMIT_G_BUFFER->decals, PARAMS_EMIT_G_BUFFER->decalsNum, materialEvalParams, vertexData.dPdx, vertexData.dPdy, INOUT evaluatedMaterial);
+		const float linearDepth = ComputeLinearDepth(PARAMS_EMIT_G_BUFFER->depthTexture.Load(uint3(pixelCoord, 0u)).x, VIEW->sceneView);
+		ApplyDecals(*PARAMS_EMIT_G_BUFFER->decals, pixelCoord, linearDepth, materialEvalParams, vertexData.dPdx, vertexData.dPdy, INOUT evaluatedMaterial);
 #endif // PASS_ENABLE_DECALS
 
 		GBufferData gBufferData;

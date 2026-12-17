@@ -13,11 +13,11 @@ struct CS_INPUT
 
 struct VariableRateSolver
 {
-	static VariableRateSolver Create(in float visibilitySample)
+	static VariableRateSolver Create()
 	{
 		VariableRateSolver solver;
-		solver.m_sampleVisibility  = visibilitySample;
-		solver.m_samples           = 1.f;
+		solver.m_sampleVisibility = 0.f;
+		solver.m_samples          = 0.f;
 		return solver;
 	}
 
@@ -78,9 +78,8 @@ void ResolveVRTVisibilityCS(CS_INPUT input)
 
 		const uint2 traceCoords = blockCoords + localTraceOffset;
 
-		const float traceVisibility = PARAMS_V_R_T_VISIBILITY_RESOLVE->inputTexture.Load(uint3(traceCoords, 0)).x;
-
-		VariableRateSolver vrSolver = VariableRateSolver::Create(traceVisibility);
+		VariableRateSolver vrSolver = VariableRateSolver::Create();
+		AccumulateTraceVRBlockVisibility(vrSolver, blockCoords);
 
 		const uint2 offsetFromTrace = pixelCoords - traceCoords;
 

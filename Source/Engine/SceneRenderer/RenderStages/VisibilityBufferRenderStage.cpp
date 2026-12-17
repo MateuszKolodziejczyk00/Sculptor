@@ -145,7 +145,7 @@ void VisibilityBufferRenderStage::PrepareDepthTextures(const ViewRenderingSpec& 
 	}
 }
 
-void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const RenderStageExecutionContext& stageContext)
+void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const RenderStageExecutionContext& stageContext)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -232,6 +232,18 @@ void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGrap
 		pomDepth = graphBuilder.CreateTextureView(RG_DEBUG_NAME("POM Depth Texture"), rg::TextureDef(resolution, rhi::EFragmentFormat::R8_UN_Float));
 	}
 
+	shadingContext.nearestDepthMips = nearest_depth::BuildNearestDepthMips(graphBuilder, rasterizedDepth);
+
+	{
+		RenderViewEntryDelegates::PrepareMaterialsPassData prepareMaterialsData;
+		prepareMaterialsData.hiZ              = hiZ;
+		prepareMaterialsData.nearestDepthMips = shadingContext.nearestDepthMips;
+
+		RenderViewEntryContext prepareMaterialsContext;
+		prepareMaterialsContext.Bind(prepareMaterialsData);
+		viewSpec.GetRenderViewEntry(ERenderViewEntry::PrepareMaterialsPass).Broadcast(graphBuilder, rendererInterface, renderScene, viewSpec, prepareMaterialsContext);
+	}
+
 	{
 		materials_renderer::MaterialsPassDefinition materialPassDef{ viewSpec };
 		materialPassDef.depthTexture      = rasterizedDepth;
@@ -268,8 +280,7 @@ void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGrap
 		utils::ApplyPOMOffset(graphBuilder, rasterizedDepth, pomDepth, depth);
 	}
 
-	shadingContext.depth            = depth;
-	shadingContext.nearestDepthMips = nearest_depth::BuildNearestDepthMips(graphBuilder, depth);
+	shadingContext.depth        = depth;
 	shadingContext.depthHalfRes = graphBuilder.AcquireExternalTextureView(m_currentDepthHalfRes);
 	shadingContext.historyDepth = historyDepth;
 	if (m_historyDepthHalfRes)
