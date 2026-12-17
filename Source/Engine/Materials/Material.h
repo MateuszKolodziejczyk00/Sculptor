@@ -60,9 +60,9 @@ struct MaterialStaticParameters
 		, emissive(false)
 	{ }
 
-	Bool IsValidMaterial() const
+	Bool IsDataOnly() const
 	{
-		return shader.IsValidMaterial();
+		return !shader.materialShaderHandle;
 	}
 
 	MaterialShader shader;

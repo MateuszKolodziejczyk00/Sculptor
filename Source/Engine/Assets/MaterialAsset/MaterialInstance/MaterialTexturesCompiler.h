@@ -51,7 +51,7 @@ public:
 
 	// Texture data is laid out in the blob in the order of AddTexture calls. Invalid texture leaves outDef empty.
 	// mipsWeight must be added too, unweighted. Each mip is weighted by the weight mip at the same distance from the last mip.
-	void AddTexture(MaterialTextureDefinition& outDef, rg::RGTextureViewHandle texture, rhi::EFragmentFormat compressedFormat, EMaterialMipsFilter filter, rg::RGTextureViewHandle mipsWeight = {});
+	void AddTexture(MaterialTextureDefinition& outDef, rg::RGTextureViewHandle texture, rhi::EFragmentFormat compressedFormat, EMaterialMipsFilter filter, rg::RGTextureViewHandle mipsWeight = {}, Uint32 mipsWeightChannel = 0u);
 
 	// Blob starts with headerSize bytes reserved for the caller's header
 	lib::DynamicArray<Byte> Compile(Uint32 headerSize);
@@ -65,6 +65,7 @@ private:
 		rhi::EFragmentFormat       compressedFormat = rhi::EFragmentFormat::None;
 		EMaterialMipsFilter        filter           = EMaterialMipsFilter::Linear;
 		rg::RGTextureViewHandle    mipsWeight;
+		Uint32                     mipsWeightChannel = 0u;
 
 		lib::ManagedSpan<lib::SharedPtr<rdr::Buffer>> stagedMips;
 	};

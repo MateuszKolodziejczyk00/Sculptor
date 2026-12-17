@@ -1,16 +1,14 @@
 #ifndef DECALS_HLSLI
 #define DECALS_HLSLI
 
-#include "Materials/DefaultPBR.hlsli"
+#include "Materials/MaterialSystem.hlsli"
+#include "Utils/Packing.hlsli"
 #include "GeometryRendering/Decals/DecalsClusters.hlsli"
 
 
 [[shader_struct(GPUDecal)]]
 [[shader_struct(GPUDecalsViewData)]]
-
-
-typealias DecalMaterial     = DefaultPBRMaterial;
-typealias DecalMaterialData = DecalMaterial::Data;
+[[shader_struct(MaterialDecalData)]]
 
 
 // Fades decals on surfaces nearly parallel to the projection direction, where they stretch
@@ -22,6 +20,96 @@ typealias DecalMaterialData = DecalMaterial::Data;
 
 // Disabled: per-pixel iteration was ~16% faster in DecalsStressTest Materials Pass
 #define DECALS_SCALARIZATION 0
+
+
+struct DecalMaterialOutput
+{
+	float3 baseColor;
+	float  metallic;
+	float3 emissive;
+	float  colorAlpha;
+
+	float3 shadingNormal;
+	float  occlusion;
+	float  normalsAlpha;
+
+	float  roughness;
+	float  roughnessAlpha;
+
+	float  clearCoatWeight;
+	float  clearCoatRoughness;
+	float  clearCoatAlpha;
+};
+
+
+DecalMaterialOutput EvaluateDecalMaterial(in DefaultMaterialSampler sampler, in MaterialEvaluationParameters evalParams, in MaterialDecalData data)
+{
+	float2 normalsColorAlpha = float2(data.normalsAlphaFactor, data.colorAlphaFactor);
+	if (data.normalsColorAlphaTexture.IsValid() && any(normalsColorAlpha > 0.f))
+	{
+		normalsColorAlpha *= sampler.SPT_MATERIAL_SAMPLE(data.normalsColorAlphaTexture, BindlessSamplers::MaterialLinear(), evalParams.uv);
+	}
+
+	float2 roughnessClearCoatAlpha = float2(data.roughnessAlphaFactor, data.clearCoatAlphaFactor);
+	if (data.roughnessClearCoatAlphaTexture.IsValid() && any(roughnessClearCoatAlpha > 0.f))
+	{
+		roughnessClearCoatAlpha *= sampler.SPT_MATERIAL_SAMPLE(data.roughnessClearCoatAlphaTexture, BindlessSamplers::MaterialLinear(), evalParams.uv);
+	}
+
+	DecalMaterialOutput output;
+	output.baseColor          = data.baseColorFactor;
+	output.metallic           = data.metallicFactor;
+	output.emissive           = data.emissiveFactor;
+	output.colorAlpha         = normalsColorAlpha.y;
+	output.shadingNormal      = evalParams.normal;
+	output.occlusion          = 1.f;
+	output.normalsAlpha       = normalsColorAlpha.x;
+	output.roughness          = data.roughnessFactor;
+	output.roughnessAlpha     = roughnessClearCoatAlpha.x;
+	output.clearCoatWeight    = data.clearCoatWeight;
+	output.clearCoatRoughness = data.clearCoatRoughness;
+	output.clearCoatAlpha     = roughnessClearCoatAlpha.y;
+
+	if (output.colorAlpha > 0.f)
+	{
+		if (data.baseColorTexture.IsValid())
+		{
+			output.baseColor *= sampler.SPT_MATERIAL_SAMPLE(data.baseColorTexture, SPT_SAMPLER_ANISO_IF_NOT_EXPLICIT_LEVEL, evalParams.uv);
+		}
+
+		if (data.emissiveTexture.IsValid())
+		{
+			output.emissive *= sampler.SPT_MATERIAL_SAMPLE(data.emissiveTexture, SPT_SAMPLER_ANISO_IF_NOT_EXPLICIT_LEVEL, evalParams.uv);
+		}
+	}
+
+	// Metallic goes with color alpha, so one fetch serves both groups
+	if ((output.colorAlpha > 0.f || output.roughnessAlpha > 0.f) && data.metallicRoughnessTexture.IsValid())
+	{
+		const float2 metallicRoughness = sampler.SPT_MATERIAL_SAMPLE(data.metallicRoughnessTexture, SPT_SAMPLER_ANISO_IF_NOT_EXPLICIT_LEVEL, evalParams.uv);
+		output.metallic  *= metallicRoughness.x;
+		output.roughness *= metallicRoughness.y;
+	}
+
+	if (output.normalsAlpha > 0.f)
+	{
+		if (data.normalsTexture.IsValid())
+		{
+			const float2 textureNormal = sampler.SPT_MATERIAL_SAMPLE(data.normalsTexture, SPT_SAMPLER_ANISO_IF_NOT_EXPLICIT_LEVEL, evalParams.uv);
+
+			const float3 tangentNormal = UnpackTangentNormalFromXY(textureNormal);
+			const float3x3 TBN = transpose(float3x3(evalParams.tangent, evalParams.bitangent, evalParams.normal));
+			output.shadingNormal = normalize(mul(TBN, tangentNormal));
+		}
+
+		if (data.occlusionTexture.IsValid())
+		{
+			output.occlusion = sampler.SPT_MATERIAL_SAMPLE(data.occlusionTexture, SPT_SAMPLER_ANISO_IF_NOT_EXPLICIT_LEVEL, evalParams.uv);
+		}
+	}
+
+	return output;
+}
 
 
 void ApplyDecal(in GPUDecal decal, in MaterialEvaluationParameters evalParams, in float3 dPdx, in float3 dPdy, inout MaterialEvaluationOutput material)
@@ -55,27 +143,27 @@ void ApplyDecal(in GPUDecal decal, in MaterialEvaluationParameters evalParams, i
 	decalEvalParams.hasTangent = true;
 	decalEvalParams.uv         = decalUV;
 
-	const DecalMaterialData decalData = LoadMaterialDataInternal<DecalMaterialData>(decal.materialDataHandle);
+	const MaterialDecalData decalData = LoadMaterialDataInternal<MaterialDecalData>(decal.materialDataHandle);
 
 	DefaultMaterialSampler sampler = DefaultMaterialSampler::Initialize(decalEvalParams);
 
-	float alpha = decal.opacity * angleFade * saturate((1.f - abs(locationDS.x)) / DECAL_DEPTH_FADE_RANGE);
-	if (decalData.alphaTexture.IsValid())
-	{
-		alpha *= sampler.SPT_MATERIAL_SAMPLE(decalData.alphaTexture, BindlessSamplers::MaterialLinear(), decalUV);
-	}
+	const DecalMaterialOutput decalMaterial = EvaluateDecalMaterial(sampler, decalEvalParams, decalData);
 
-	const MaterialEvaluationOutput decalMaterial = DecalMaterial::Evaluate(sampler, decalEvalParams, decalData);
+	const float commonFade     = decal.opacity * angleFade * saturate((1.f - abs(locationDS.x)) / DECAL_DEPTH_FADE_RANGE);
+	const float colorAlpha     = commonFade * decalMaterial.colorAlpha;
+	const float normalsAlpha   = commonFade * decalMaterial.normalsAlpha;
+	const float roughnessAlpha = commonFade * decalMaterial.roughnessAlpha;
+	const float clearCoatAlpha = commonFade * decalMaterial.clearCoatAlpha;
 
-	material.baseColor          = lerp(material.baseColor, decalMaterial.baseColor, alpha);
-	material.metallic           = lerp(material.metallic, decalMaterial.metallic, alpha);
-	material.roughness          = lerp(material.roughness, decalMaterial.roughness, alpha);
-	material.clearCoatWeight    = lerp(material.clearCoatWeight, decalMaterial.clearCoatWeight, alpha);
-	material.clearCoatRoughness = lerp(material.clearCoatRoughness, decalMaterial.clearCoatRoughness, alpha);
-	material.shadingNormal      = normalize(lerp(material.shadingNormal, decalMaterial.shadingNormal, alpha));
-	material.emissiveColor      = lerp(material.emissiveColor, decalMaterial.emissiveColor, alpha);
+	material.baseColor          = lerp(material.baseColor, decalMaterial.baseColor, colorAlpha);
+	material.metallic           = lerp(material.metallic, decalMaterial.metallic, colorAlpha);
+	material.emissiveColor      = lerp(material.emissiveColor, decalMaterial.emissive, colorAlpha);
+	material.shadingNormal      = normalize(lerp(material.shadingNormal, decalMaterial.shadingNormal, normalsAlpha));
+	material.roughness          = lerp(material.roughness, decalMaterial.roughness, roughnessAlpha);
+	material.clearCoatWeight    = lerp(material.clearCoatWeight, decalMaterial.clearCoatWeight, clearCoatAlpha);
+	material.clearCoatRoughness = lerp(material.clearCoatRoughness, decalMaterial.clearCoatRoughness, clearCoatAlpha);
 	// Decals can only darken occlusion
-	material.occlusion         *= lerp(1.f, decalMaterial.occlusion, alpha);
+	material.occlusion         *= lerp(1.f, decalMaterial.occlusion, normalsAlpha);
 }
 
 

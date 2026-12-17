@@ -33,7 +33,7 @@
                         "Location": [ 0.6, 0.3, 0.0 ],
                         "Rotation": [ 0.0, -90.0, 0.0 ],
                         "scale": [ 0.1, 0.5, 0.5 ],
-                        "Material": "../Materials/Holes.sptasset",
+                        "Material": "../Materials/Decal_Holes.sptasset",
                         "Opacity": 1.0,
                         "Priority": 0
                     },
@@ -45,7 +45,7 @@
                         "Location": [ 0.9, -0.2, 0.0 ],
                         "Rotation": [ 90.0, 30.0, 90.0 ],
                         "scale": [ 0.1, 0.4, 0.4 ],
-                        "Material": "../Materials/TexBaseColor.sptasset",
+                        "Material": "../Materials/Decal_TexBaseColor.sptasset",
                         "Opacity": 0.8,
                         "Priority": 1
                     },
@@ -57,7 +57,7 @@
                         "Location": [ 0.3, -1.0, 0.0 ],
                         "Rotation": [ 0.0, -90.0, 0.0 ],
                         "scale": [ 0.1, 0.5, 0.5 ],
-                        "Material": "../Materials/TexNormal.sptasset",
+                        "Material": "../Materials/Decal_TexNormal.sptasset",
                         "Opacity": 1.0,
                         "Priority": 0
                     },
@@ -69,7 +69,31 @@
                         "Location": [ 0.0, 1.5, 0.5 ],
                         "Rotation": [ 0.0, 0.0, 180.0 ],
                         "scale": [ 0.1, 0.35, 0.35 ],
-                        "Material": "../Materials/TexBaseColor.sptasset",
+                        "Material": "../Materials/Decal_TexBaseColor.sptasset",
+                        "Opacity": 1.0,
+                        "Priority": 0
+                    },
+                    "EntityType": "spt::gf::PrefabDecalEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "FloorDecalWetPatch",
+                        "Location": [ -0.6, 0.5, 0.0 ],
+                        "Rotation": [ 0.0, -90.0, 0.0 ],
+                        "scale": [ 0.1, 0.3, 0.3 ],
+                        "Material": "../Materials/Decal_WetPatch.sptasset",
+                        "Opacity": 1.0,
+                        "Priority": 0
+                    },
+                    "EntityType": "spt::gf::PrefabDecalEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "FloorDecalVarnishPatch",
+                        "Location": [ -0.6, -0.6, 0.0 ],
+                        "Rotation": [ 0.0, -90.0, 0.0 ],
+                        "scale": [ 0.1, 0.3, 0.3 ],
+                        "Material": "../Materials/Decal_VarnishPatch.sptasset",
                         "Opacity": 1.0,
                         "Priority": 0
                     },

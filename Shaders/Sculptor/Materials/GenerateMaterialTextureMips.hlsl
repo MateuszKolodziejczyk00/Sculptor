@@ -38,7 +38,7 @@ void DownsampleLinear<T : ITexelElement & IFloat>(in SRVTexture2D<T> inputTextur
 			if (CONSTS->weight.IsValid())
 			{
 				const float2 sampleUV = (float2(sampleCoords) + 0.5f) / inputRes.xy;
-				const float alpha = CONSTS->weight.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0.f);
+				const float alpha = CONSTS->weight.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0.f)[CONSTS->weightChannel];
 				weight *= alpha;
 			}
 
@@ -78,7 +78,7 @@ void DownsampleSRGB(in SRVTexture2D<float4> inputTexture, in UAVTexture2D<float4
 			if (CONSTS->weight.IsValid())
 			{
 				const float2 sampleUV = (float2(sampleCoords) + 0.5f) / inputRes.xy;
-				const float alpha = CONSTS->weight.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0);
+				const float alpha = CONSTS->weight.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0)[CONSTS->weightChannel];
 				weight *= alpha;
 			}
 
@@ -118,7 +118,7 @@ void DownsampleNormals(in SRVTexture2D<float2> inputTexture, in UAVTexture2D<flo
 			if (CONSTS->weight.IsValid())
 			{
 				const float2 sampleUV = (float2(sampleCoords) + 0.5f) / inputRes.xy;
-				const float alpha = CONSTS->weight.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0);
+				const float alpha = CONSTS->weight.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0)[CONSTS->weightChannel];
 				weight *= alpha;
 			}
 
@@ -167,12 +167,27 @@ void GenerateBoxMipCS(CS_INPUT input)
 {
 	const int2 coords = input.globalID.xy;
 
-	if (any(coords >= CONSTS->rwOutputR.GetResolution()))
+	if (CONSTS->rwOutputR.IsValid())
 	{
-		return;
-	}
+		if (any(coords >= CONSTS->rwOutputR.GetResolution()))
+		{
+			return;
+		}
 
-	const float2 uv = (float2(coords) + 0.5f) / CONSTS->rwOutputR.GetResolution().xy;
-	const float average = dot(CONSTS->inputR.Gather(BindlessSamplers::LinearClampEdge(), uv), 0.25f);
-	CONSTS->rwOutputR.Store(coords, average);
+		const float2 uv = (float2(coords) + 0.5f) / CONSTS->rwOutputR.GetResolution().xy;
+		const float average = dot(CONSTS->inputR.Gather(BindlessSamplers::LinearClampEdge(), uv), 0.25f);
+		CONSTS->rwOutputR.Store(coords, average);
+	}
+	else
+	{
+		if (any(coords >= CONSTS->rwOutputRG.GetResolution()))
+		{
+			return;
+		}
+
+		const float2 uv = (float2(coords) + 0.5f) / CONSTS->rwOutputRG.GetResolution().xy;
+		const float2 average = float2(dot(CONSTS->inputRG.GatherRed(BindlessSamplers::LinearClampEdge(), uv), 0.25f),
+									  dot(CONSTS->inputRG.GatherGreen(BindlessSamplers::LinearClampEdge(), uv), 0.25f));
+		CONSTS->rwOutputRG.Store(coords, average);
+	}
 }

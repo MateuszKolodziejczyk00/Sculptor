@@ -1,0 +1,22 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::DecalMaterialDefinition",
+            "spt::as::MaterialTypeInfo"
+        ],
+        "spt::as::MaterialTypeInfo": {
+            "MaterialType": "spt::as::DecalMaterialInstance"
+        },
+        "spt::as::DecalMaterialDefinition": {
+            "BaseColorFactor": [
+                0.8,
+                0.8,
+                0.8
+            ],
+            "MetallicFactor": 0.0,
+            "RoughnessFactor": 0.4,
+            "NormalsTexPath": "../Textures/Tiles_Normal.png"
+        }
+    },
+    "Type": "spt::as::MaterialAsset"
+}

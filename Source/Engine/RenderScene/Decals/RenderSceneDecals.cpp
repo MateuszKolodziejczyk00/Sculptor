@@ -86,12 +86,12 @@ void RenderSceneDecals::UpdateGPUData(rg::RenderGraphBuilder& graphBuilder)
 		}
 	});
 
-	const lib::HashedString decalMaterialDataStructName = MaterialPBRData::GetStructName();
+	const lib::HashedString decalMaterialDataStructName = MaterialDecalData::GetStructName();
 
 	decals.ForEachDirty([&](DecalHandle handle, const DecalData& decal)
 	{
 		const mat::MaterialProxyComponent& materialProxy = decal.material.get<const mat::MaterialProxyComponent>();
-		SPT_CHECK_MSG(materialProxy.params.shader.materialDataStructName == decalMaterialDataStructName, "Decals support only DefaultPBR materials");
+		SPT_CHECK_MSG(materialProxy.params.shader.materialDataStructName == decalMaterialDataStructName, "Decals support only decal materials");
 
 		GPUDecal gpuDecal;
 		gpuDecal.worldToDecal       = decal.transform.inverse().matrix();

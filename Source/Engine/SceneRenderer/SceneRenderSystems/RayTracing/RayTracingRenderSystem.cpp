@@ -181,6 +181,7 @@ void RayTracingRenderSystem::OnBuildTLAS(rg::RenderGraphBuilder& graphBuilder, S
 			const RayTracingGeometryDefinition& rtGeometry   = rtGeometries[idx];
 			const ecs::EntityHandle material                 = materialsSlots->slots[currentSlotIdxInChunk++];
 			const mat::MaterialProxyComponent& materialProxy = material.get<const mat::MaterialProxyComponent>();
+			SPT_CHECK_MSG(!materialProxy.params.IsDataOnly(), "Geometry doesn't support data-only materials");
 
 			if(materialProxy.SupportsRayTracing() && !!rtGeometry.blas)
 			{

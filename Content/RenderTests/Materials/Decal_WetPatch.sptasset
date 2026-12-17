@@ -1,0 +1,27 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::DecalMaterialDefinition",
+            "spt::as::MaterialTypeInfo"
+        ],
+        "spt::as::MaterialTypeInfo": {
+            "MaterialType": "spt::as::DecalMaterialInstance"
+        },
+        "spt::as::DecalMaterialDefinition": {
+            "RoughnessFactor": 0.05,
+            "ColorAlpha": {
+                "Factor": 0.0
+            },
+            "NormalsAlpha": {
+                "Factor": 0.0
+            },
+            "RoughnessAlpha": {
+                "Factor": 1.0
+            },
+            "ClearCoatAlpha": {
+                "Factor": 0.0
+            }
+        }
+    },
+    "Type": "spt::as::MaterialAsset"
+}

@@ -19,6 +19,7 @@ void GeometryBatchesBuilder::AppendGeometry(const GeometryDefinition& geometry, 
 	SPT_CHECK(geometry.entityPtr.IsValid());
 	SPT_CHECK(geometry.submeshPtr.IsValid());
 	SPT_CHECK(geometry.meshletsNum > 0u);
+	SPT_CHECK_MSG(!materialProxy.params.IsDataOnly(), "Geometry doesn't support data-only materials");
 
 	MaterialBatchPermutation materialBatchPermutation;
 	materialBatchPermutation.SHADER              = materialProxy.params.shader;

@@ -1,0 +1,22 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::DecalMaterialDefinition",
+            "spt::as::MaterialTypeInfo"
+        ],
+        "spt::as::MaterialTypeInfo": {
+            "MaterialType": "spt::as::DecalMaterialInstance"
+        },
+        "spt::as::DecalMaterialDefinition": {
+            "BaseColorFactor": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "MetallicFactor": 0.0,
+            "RoughnessFactor": 0.6,
+            "BaseColorTexPath": "../Textures/Checker_BaseColor.png"
+        }
+    },
+    "Type": "spt::as::MaterialAsset"
+}

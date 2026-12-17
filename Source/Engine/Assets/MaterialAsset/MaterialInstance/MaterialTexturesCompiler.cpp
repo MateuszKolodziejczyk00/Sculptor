@@ -112,7 +112,8 @@ rg::RGTextureViewHandle GenerateOcclusionMap(rg::RenderGraphBuilder& graphBuilde
 
 // Inputs and outputs are typed by the texture channels count
 BEGIN_SHADER_STRUCT(GenerateMaterialTextureMipConstants)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         weight)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector2f>, weight)
+	SHADER_STRUCT_FIELD(Uint32,                            weightChannel)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         inputR)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector2f>, inputRG)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, inputRGBA)
@@ -169,7 +170,7 @@ MaterialTexturesCompiler::MaterialTexturesCompiler(lib::MemoryArena& arena, rg::
 {
 }
 
-void MaterialTexturesCompiler::AddTexture(MaterialTextureDefinition& outDef, rg::RGTextureViewHandle texture, rhi::EFragmentFormat compressedFormat, EMaterialMipsFilter filter, rg::RGTextureViewHandle mipsWeight)
+void MaterialTexturesCompiler::AddTexture(MaterialTextureDefinition& outDef, rg::RGTextureViewHandle texture, rhi::EFragmentFormat compressedFormat, EMaterialMipsFilter filter, rg::RGTextureViewHandle mipsWeight, Uint32 mipsWeightChannel)
 {
 	if (!texture.IsValid())
 	{
@@ -178,14 +179,16 @@ void MaterialTexturesCompiler::AddTexture(MaterialTextureDefinition& outDef, rg:
 
 	SPT_CHECK(texture->GetMipLevelsNum() == rhi::texture_utils::ComputeBlockCompressedMipsNumForResolution(texture->GetResolution2D()));
 	SPT_CHECK(texture->GetMipLevelsNum() < MaterialTextureDefinition::s_maxMipLevelsNum);
+	SPT_CHECK(mipsWeightChannel == 0u || !mipsWeight.IsValid() || mipsWeight->GetFormat() == rhi::EFragmentFormat::RG8_UN_Float);
 
 	m_textures.EmplaceBack(TextureEntry
 						   {
-							   .def              = &outDef,
-							   .texture          = texture,
-							   .compressedFormat = compressedFormat,
-							   .filter           = filter,
-							   .mipsWeight       = mipsWeight
+							   .def               = &outDef,
+							   .texture           = texture,
+							   .compressedFormat  = compressedFormat,
+							   .filter            = filter,
+							   .mipsWeight        = mipsWeight,
+							   .mipsWeightChannel = mipsWeightChannel
 						   });
 }
 
@@ -306,7 +309,8 @@ void MaterialTexturesCompiler::GenerateMips(const TextureEntry& entry)
 		const Int32 weightMipIdx = static_cast<Int32>(srcMipIdx) + weightMipOffset;
 		if (entry.mipsWeight.IsValid() && weightMipIdx >= 0)
 		{
-			constants.weight = m_graphBuilder.CreateTextureMipView(entry.mipsWeight, static_cast<Uint32>(weightMipIdx));
+			constants.weight        = m_graphBuilder.CreateTextureMipView(entry.mipsWeight, static_cast<Uint32>(weightMipIdx));
+			constants.weightChannel = entry.mipsWeightChannel;
 		}
 
 		const math::Vector2u dstResolution = dstMip->GetResolution2D();

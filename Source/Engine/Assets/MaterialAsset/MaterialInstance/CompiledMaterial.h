@@ -61,6 +61,30 @@ struct PBRMaterialDataHeader
 	MaterialTextureDefinition displacementTexture;
 };
 
+
+struct DecalMaterialDataHeader
+{
+	math::Vector3f baseColorFactor = math::Vector3f::Ones();
+	math::Vector3f emissionFactor  = math::Vector3f::Zero();
+	Real32 metallicFactor          = 0.f;
+	Real32 roughnessFactor         = 0.f;
+	Real32 clearCoatWeight         = 0.f;
+	Real32 clearCoatRoughness      = 0.f;
+
+	Real32 colorAlphaFactor     = 0.f;
+	Real32 normalsAlphaFactor   = 0.f;
+	Real32 roughnessAlphaFactor = 0.f;
+	Real32 clearCoatAlphaFactor = 0.f;
+
+	MaterialTextureDefinition baseColorTexture;
+	MaterialTextureDefinition emissiveTexture;
+	MaterialTextureDefinition metallicRoughnessTexture;
+	MaterialTextureDefinition normalsTexture;
+	MaterialTextureDefinition occlusionTexture;
+	MaterialTextureDefinition normalsColorAlphaTexture;
+	MaterialTextureDefinition roughnessClearCoatAlphaTexture;
+};
+
 class MaterialTextureUploadRequest : public gfx::GPUDeferredUploadRequest
 {
 public:

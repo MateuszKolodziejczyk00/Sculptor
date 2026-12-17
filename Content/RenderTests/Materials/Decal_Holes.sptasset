@@ -1,0 +1,42 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::DecalMaterialDefinition",
+            "spt::as::MaterialTypeInfo"
+        ],
+        "spt::as::MaterialTypeInfo": {
+            "MaterialType": "spt::as::DecalMaterialInstance"
+        },
+        "spt::as::DecalMaterialDefinition": {
+            "BaseColorFactor": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "MetallicFactor": 0.0,
+            "RoughnessFactor": 0.7,
+            "BaseColorTexPath": "../Textures/Holes_BaseColor.png",
+            "ColorAlpha": {
+                "TexPath": "../Textures/Holes_BaseColor.png",
+                "Channel": 3,
+                "Factor": 1.0
+            },
+            "NormalsAlpha": {
+                "TexPath": "../Textures/Holes_BaseColor.png",
+                "Channel": 3,
+                "Factor": 1.0
+            },
+            "RoughnessAlpha": {
+                "TexPath": "../Textures/Holes_BaseColor.png",
+                "Channel": 3,
+                "Factor": 1.0
+            },
+            "ClearCoatAlpha": {
+                "TexPath": "../Textures/Holes_BaseColor.png",
+                "Channel": 3,
+                "Factor": 1.0
+            }
+        }
+    },
+    "Type": "spt::as::MaterialAsset"
+}
