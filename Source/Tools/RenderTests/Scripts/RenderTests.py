@@ -1,7 +1,7 @@
 """Render tests orchestrator: golden images (NVIDIA FLIP) + GPU performance regression tracking.
 
 Usage (or RunRenderTests.bat in engine directory with the same arguments, "run" if none given):
-  python RenderTests.py run [--mode robust|fast] [--filter <glob>] [--config Development] [--label <text>] [--no-open]
+  python RenderTests.py run [--mode robust|fast] [--tag <glob>] [--filter <glob>] [--config Development] [--label <text>] [--no-open]
   python RenderTests.py accept [<test> ...] [--failed] [--passed] [--run <run id>]
   python RenderTests.py report [--no-open]
 
@@ -73,13 +73,18 @@ def Git(*args):
         return ""
 
 
-def DiscoverTests(pattern):
+def DiscoverTests(pattern, tag):
     tests = {}
     for testsDir in (SCENE_TESTS_DIR, os.path.join(SCENE_TESTS_DIR, "Private")):
         for fileName in sorted(os.listdir(testsDir)) if os.path.isdir(testsDir) else []:
             name, ext = os.path.splitext(fileName)
             if ext == ".json" and fnmatch.fnmatch(name, pattern):
-                tests[name] = os.path.join(testsDir, fileName)
+                path = os.path.join(testsDir, fileName)
+                tags = LoadJson(path).get("Tags")
+                if not tags:
+                    sys.exit("Test has no \"Tags\": {}".format(path))
+                if any(fnmatch.fnmatch(testTag, tag) for testTag in tags):
+                    tests[name] = path
     return tests
 
 
@@ -490,9 +495,9 @@ def EvaluateRun(args, runDir, runInfo, testPaths, failures, previousRuns):
 def CommandRun(args):
     startTime = time.perf_counter()
 
-    testPaths = DiscoverTests(args.filter)
+    testPaths = DiscoverTests(args.filter, args.tag)
     if not testPaths:
-        sys.exit("No tests matching '{}' in {}".format(args.filter, SCENE_TESTS_DIR))
+        sys.exit("No tests matching filter '{}' and tag '{}' in {}".format(args.filter, args.tag, SCENE_TESTS_DIR))
 
     previousRuns = LoadRuns()
 
@@ -646,6 +651,7 @@ def main():
 
     runParser = subparsers.add_parser("run", help="Run tests, compare with goldens and track performance")
     runParser.add_argument("--mode", choices=["fast", "robust"], default="robust", help="fast: one engine instance for all tests, robust: engine instance per test")
+    runParser.add_argument("--tag", default="Validation", help="Glob on test tags, combined with --filter (AND)")
     runParser.add_argument("--filter", default="*", help="Glob on test names")
     runParser.add_argument("--config", default="Development", choices=["Debug", "Development", "Release"])
     runParser.add_argument("--label", default="", help="Free text stored with the run")

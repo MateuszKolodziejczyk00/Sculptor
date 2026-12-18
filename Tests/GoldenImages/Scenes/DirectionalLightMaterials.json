@@ -1,5 +1,6 @@
 {
 	"Type": "Scene",
+	"Tags": ["Validation"],
 	"Scene": "RenderTests/Scenes/DirectionalLightMaterials.sptasset",
 	"Camera": {
 		"Location": [

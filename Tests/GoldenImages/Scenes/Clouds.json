@@ -1,5 +1,6 @@
 {
 	"Type": "Scene",
+	"Tags": ["Validation"],
 	"Scene": "RenderTests/Scenes/Clouds.sptasset",
 	"Camera": {
 		"Location": [
