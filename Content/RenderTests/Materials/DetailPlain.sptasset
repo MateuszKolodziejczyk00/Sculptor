@@ -1,0 +1,26 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::PBRMaterialDefinition",
+            "spt::as::MaterialTypeInfo"
+        ],
+        "spt::as::MaterialTypeInfo": {
+            "MaterialType": "spt::as::PBRMaterialInstance"
+        },
+        "spt::as::PBRMaterialDefinition": {
+            "BaseColorFactor": [
+                0.7,
+                0.45,
+                0.3
+            ],
+            "MetallicFactor": 0.0,
+            "RoughnessFactor": 0.5,
+            "DetailMaterialPath": "Detail_Grain.sptasset",
+            "DetailUVScale": [
+                6.0,
+                6.0
+            ]
+        }
+    },
+    "Type": "spt::as::MaterialAsset"
+}

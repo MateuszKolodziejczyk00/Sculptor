@@ -97,6 +97,7 @@ struct MaterialProxyComponent
 		SPT_CHECK((materialDataOffset & constants::materialDataAlignmentMask) == 0u);
 		const Uint16 materialDataID = static_cast<Uint16>(materialDataOffset >> constants::materialDataAlignmentBits);
 		SPT_CHECK((Uint64(materialDataID) << constants::materialDataAlignmentBits) == materialDataOffset);
+		SPT_CHECK(materialDataID != constants::invalidMaterialDataID);
 		return MaterialDataHandle{ materialDataID };
 	}
 

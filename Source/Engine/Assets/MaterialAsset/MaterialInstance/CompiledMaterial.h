@@ -3,6 +3,7 @@
 #include "SculptorCoreTypes.h"
 #include "RHICore/RHITextureTypes.h"
 #include "Transfers/GPUDeferredCommandsQueueTypes.h"
+#include "ResourcePath.h"
 
 
 namespace spt::rdr
@@ -46,6 +47,10 @@ struct PBRMaterialDataHeader
 	Real32 clearCoatRoughness      = 0.f;
 	math::Vector3f clearCoatTint   = math::Vector3f::Ones();
 
+	ResourcePathID detailMaterialPathID = InvalidResourcePathID;
+	math::Vector2f detailUVScale        = math::Vector2f::Ones();
+	math::Vector2f detailUVOffset       = math::Vector2f::Zero();
+
 	Uint8 doubleSided    = 0u;
 	Uint8 customOpacity  = 0u;
 	Uint8 transparent    = 0u;
@@ -65,6 +70,8 @@ struct PBRMaterialDataHeader
 
 struct DecalMaterialDataHeader
 {
+	Uint32 blendMode = 0u;
+
 	math::Vector3f baseColorFactor = math::Vector3f::Ones();
 	math::Vector3f emissionFactor  = math::Vector3f::Zero();
 	Real32 metallicFactor          = 0.f;

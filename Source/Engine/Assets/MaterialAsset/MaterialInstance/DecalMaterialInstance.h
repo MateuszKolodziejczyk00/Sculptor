@@ -18,6 +18,14 @@ enum class EDecalAlphaChannel : Uint32
 };
 
 
+// Must match DECAL_BLEND_MODE_* in DecalMaterial.hlsli
+enum class EDecalBlendMode : Uint32
+{
+	Replace,
+	Detail
+};
+
+
 struct DecalAlphaSource
 {
 	lib::Path          texPath;
@@ -35,6 +43,8 @@ struct DecalAlphaSource
 
 struct DecalMaterialDefinition
 {
+	EDecalBlendMode blendMode = EDecalBlendMode::Replace;
+
 	lib::Path baseColorTexPath;
 	lib::Path emissiveTexPath;
 	lib::Path metallicRoughnessTexPath;
@@ -48,9 +58,8 @@ struct DecalMaterialDefinition
 
 	Real32 maxDepthCm = 0.04f;
 
-	Real32 clearCoatWeight    = 0.f;
-	Real32 clearCoatRoughness = 0.f;
-	// Color of a white surface seen through the clear coat (absorption on the way in and out)
+	Real32 clearCoatWeight       = 0.f;
+	Real32 clearCoatRoughness    = 0.f;
 	math::Vector3f clearCoatTint = math::Vector3f::Ones();
 
 	DecalAlphaSource colorAlpha;
@@ -60,6 +69,8 @@ struct DecalMaterialDefinition
 
 	void Serialize(srl::Serializer& serializer)
 	{
+		serializer.Serialize("BlendMode", blendMode);
+
 		serializer.Serialize("BaseColorTexPath",         baseColorTexPath);
 		serializer.Serialize("EmissiveTexPath",          emissiveTexPath);
 		serializer.Serialize("MetallicRoughnessTexPath", metallicRoughnessTexPath);

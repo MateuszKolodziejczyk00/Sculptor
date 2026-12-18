@@ -10,6 +10,8 @@
 #include "Utils/TransfersUtils.h"
 #include "Types/Texture.h"
 #include "Bindless/BindlessTypes.h"
+#include "MaterialAsset.h"
+#include "AssetsSystem.h"
 
 
 SPT_DEFINE_LOG_CATEGORY(DecalMaterialCompiler, true);
@@ -47,6 +49,14 @@ lib::DynamicArray<Byte> CompileDecalMaterial(const AssetInstance& asset, const D
 {
 	SPT_PROFILER_FUNCTION();
 
+	const Bool isDetail = definition.blendMode == EDecalBlendMode::Detail;
+
+	if (isDetail && (definition.metallicFactor != 0.f || !definition.emissiveTexPath.empty() || !definition.emissionFactor.isZero() || definition.clearCoatWeight != 0.f))
+	{
+		SPT_LOG_ERROR(DecalMaterialCompiler, "Detail decal material can't use metallic, emissive or clear coat. Material: {}", asset.GetName().GetData());
+		return {};
+	}
+
 	const lib::Path referencePath = asset.GetDirectoryPath();
 
 	const auto loadTexture = [&referencePath](const lib::Path& texPath)
@@ -67,6 +77,7 @@ lib::DynamicArray<Byte> CompileDecalMaterial(const AssetInstance& asset, const D
 	rdr::FlushPendingUploads();
 
 	DecalMaterialDataHeader headerData;
+	headerData.blendMode            = static_cast<Uint32>(definition.blendMode);
 	headerData.baseColorFactor      = definition.baseColorFactor;
 	headerData.emissionFactor       = definition.emissionFactor;
 	headerData.metallicFactor       = definition.metallicFactor;
@@ -221,6 +232,34 @@ lib::DynamicArray<Byte> CompileDecalMaterial(const AssetInstance& asset, const D
 	std::memcpy(compiledData.data(), &headerData, sizeof(DecalMaterialDataHeader));
 
 	return compiledData;
+}
+
+Bool CompileDetailMaterialReference(const AssetInstance& asset, const lib::Path& detailMaterialPath, ResourcePathID& outPathID)
+{
+	outPathID = InvalidResourcePathID;
+
+	if (detailMaterialPath.empty())
+	{
+		return true;
+	}
+
+	const ResourcePath resolvedPath = asset.ResolveAssetRelativePath(detailMaterialPath);
+	if (!asset.GetOwningSystem().CompileAssetIfDeprecated(resolvedPath))
+	{
+		SPT_LOG_ERROR(DecalMaterialCompiler, "Detail material '{}' could not be compiled. Material: {}", resolvedPath.GetPath(), asset.GetName().GetData());
+		return false;
+	}
+
+	const MaterialAssetHandle detailMaterial = asset.GetOwningSystem().LoadAndInitAssetChecked<MaterialAsset>(resolvedPath.GetID());
+	const DecalMaterialDefinition* detailDefinition = detailMaterial->GetBlackboard().Find<DecalMaterialDefinition>();
+	if (!detailDefinition || detailDefinition->blendMode != EDecalBlendMode::Detail)
+	{
+		SPT_LOG_ERROR(DecalMaterialCompiler, "Detail material '{}' must be a Detail-mode decal material. Material: {}", resolvedPath.GetPath(), asset.GetName().GetData());
+		return false;
+	}
+
+	outPathID = resolvedPath.GetID();
+	return true;
 }
 
 } // spt::as::material_compiler

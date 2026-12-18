@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MaterialInstance.h"
+#include "MaterialAsset.h"
 #include "AssetTypes.h"
 #include "Serialization.h"
 #include "Materials/MaterialsRenderingCommon.h"
@@ -34,6 +35,10 @@ struct PBRMaterialDefinition
 	lib::Path displacementTexPath; // Displacement is used externally by some systems, e.g. terrain
 	Real32 displacementScale = 1.f;
 
+	lib::Path      detailMaterialPath;
+	math::Vector2f detailUVScale  = math::Vector2f::Ones();
+	math::Vector2f detailUVOffset = math::Vector2f::Zero();
+
 	Bool doubleSided    = true;
 	Bool customOpacity  = false;
 	Bool contributeToDI = true; // If false, emissive is still visible from camera, but it doesn't cast light on other objects
@@ -59,6 +64,10 @@ struct PBRMaterialDefinition
 		serializer.Serialize("ClearCoatWeight",    clearCoatWeight);
 		serializer.Serialize("ClearCoatRoughness", clearCoatRoughness);
 		serializer.Serialize("ClearCoatTint",      clearCoatTint);
+
+		serializer.Serialize("DetailMaterialPath", detailMaterialPath);
+		serializer.Serialize("DetailUVScale",      detailUVScale);
+		serializer.Serialize("DetailUVOffset",     detailUVOffset);
 
 		serializer.Serialize("DoubleSided",    doubleSided);
 		serializer.Serialize("CustomOpacity",  customOpacity);
@@ -131,6 +140,8 @@ public:
 private:
 
 	rsc::MaterialPBRData m_materialData{};
+
+	MaterialAssetHandle m_detailMaterial;
 };
 
 SPT_REGISTER_MATERIAL_INSTANCE_TYPE(PBRMaterialInstance);

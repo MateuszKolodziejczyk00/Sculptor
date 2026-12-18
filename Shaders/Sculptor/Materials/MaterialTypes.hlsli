@@ -1,6 +1,9 @@
 #ifndef SPT_MATERIAL_TYPES_HLSLI
 #define SPT_MATERIAL_TYPES_HLSLI
 
+// Must match mat::constants::invalidMaterialDataID
+#define SPT_INVALID_MATERIAL_DATA_ID 0xFFFF
+
 
 struct MaterialEvaluationParameters
 {
@@ -46,5 +49,11 @@ struct MaterialEvaluationOutput
 
 	float3  emissiveColor;
 };
+
+
+float3 ComputeClearCoatTransmittance(in float3 tint, in float weight)
+{
+	return lerp(1.f, tint, weight);
+}
 
 #endif // SPT_MATERIAL_TYPES_HLSLI

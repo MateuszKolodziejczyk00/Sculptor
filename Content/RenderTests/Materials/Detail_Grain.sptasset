@@ -1,0 +1,37 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::DecalMaterialDefinition",
+            "spt::as::MaterialTypeInfo"
+        ],
+        "spt::as::MaterialTypeInfo": {
+            "MaterialType": "spt::as::DecalMaterialInstance"
+        },
+        "spt::as::DecalMaterialDefinition": {
+            "BlendMode": 1,
+            "BaseColorTexPath": "../Textures/Detail_BaseColor.png",
+            "RoughnessTexPath": "../Textures/Detail_Roughness.png",
+            "NormalsTexPath": "../Textures/Detail_Normal.png",
+            "BaseColorFactor": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "MetallicFactor": 0.0,
+            "RoughnessFactor": 1.0,
+            "ColorAlpha": {
+                "Factor": 1.0
+            },
+            "NormalsAlpha": {
+                "Factor": 1.0
+            },
+            "RoughnessAlpha": {
+                "Factor": 1.0
+            },
+            "ClearCoatAlpha": {
+                "Factor": 0.0
+            }
+        }
+    },
+    "Type": "spt::as::MaterialAsset"
+}

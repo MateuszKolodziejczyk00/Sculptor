@@ -4,6 +4,7 @@
 #include "SceneRendering/GPUScene.hlsli"
 #include "Utils/Packing.hlsli"
 #include "Materials/MaterialInterface.hlsli"
+#include "Materials/DecalMaterial.hlsli"
 
 
 [[shader_struct(MaterialPBRData)]]
@@ -92,6 +93,37 @@ struct DefaultPBRMaterial : IMaterial
 		output.emissiveColor      = emissiveColor;
 		output.occlusion          = occlusion;
 
+#if SPT_MATERIAL_ENABLE_DETAIL
+		if (materialData.detailMaterial.id != SPT_INVALID_MATERIAL_DATA_ID && evalParams.hasTangent)
+		{
+			const MaterialDecalData detailData = LoadMaterialDataInternal<MaterialDecalData>(materialData.detailMaterial);
+
+			const float2 detailDUVdx = evalParams.uv.duv_dx * materialData.detailUVScale;
+			const float2 detailDUVdy = evalParams.uv.duv_dy * materialData.detailUVScale;
+
+			const float fade = ComputeDetailFade(detailDUVdx, detailDUVdy, detailData.texelsPerUV);
+
+			if (fade > 0.f)
+			{
+				const float3 detailTangent = normalize(evalParams.tangent - shadingNormal * dot(evalParams.tangent, shadingNormal));
+				// Mesh bitangent carries tangent handedness and back-face flip, which cross(N, T) alone would lose on mirrored UVs
+				const float handedness = sign(dot(cross(evalParams.normal, evalParams.tangent), evalParams.bitangent));
+
+				MaterialEvaluationParameters detailEvalParams = evalParams;
+				detailEvalParams.normal    = shadingNormal;
+				detailEvalParams.tangent   = detailTangent;
+				detailEvalParams.bitangent = cross(shadingNormal, detailTangent) * handedness;
+				detailEvalParams.uv.uv     = evalParams.uv.uv * materialData.detailUVScale + materialData.detailUVOffset;
+				detailEvalParams.uv.duv_dx = detailDUVdx;
+				detailEvalParams.uv.duv_dy = detailDUVdy;
+
+				const DecalMaterialOutput detail = EvaluateDecalMaterial(sampler, detailEvalParams, detailData);
+
+				BlendDecalMaterial(DECAL_BLEND_MODE_DETAIL, detail, fade, INOUT output);
+			}
+		}
+#endif // SPT_MATERIAL_ENABLE_DETAIL
+
 		return output;
 	}
 
@@ -107,5 +139,6 @@ struct DefaultPBRMaterial : IMaterial
 		return true;
 	}
 };
+
 
 #endif // DEFAULT_PBR_HLSLI

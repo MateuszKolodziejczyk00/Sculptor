@@ -16,6 +16,7 @@
 		"Near": 0.05,
 		"Far": 1000.0
 	},
+	"WarmupFrames": 64,
 	"Sun": {
 		"Illuminance": 132000.0,
 		"Direction": [

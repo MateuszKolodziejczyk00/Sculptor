@@ -10,6 +10,7 @@
 #include "ResourcesManager.h"
 #include "RenderGraphBuilder.h"
 #include "PBRMaterialInstance.h"
+#include "DecalMaterialCompiler.h"
 #include "Bindless/BindlessTypes.h"
 #include "Loaders/GLTF.h"
 #include "AssetsSystem.h"
@@ -78,6 +79,10 @@ struct PBRMaterialCompilationInput
 	lib::SharedPtr<rdr::TextureView> displacementTex;
 	Real32 displacementScale = 1.f;
 
+	ResourcePathID detailMaterialPathID = InvalidResourcePathID;
+	math::Vector2f detailUVScale        = math::Vector2f::Ones();
+	math::Vector2f detailUVOffset       = math::Vector2f::Zero();
+
 	Bool doubleSided    = true;
 	Bool customOpacity  = false;
 	Bool transparent    = false;
@@ -90,18 +95,21 @@ static lib::DynamicArray<Byte> CompilePBRMaterialImpl(const AssetInstance& asset
 	SPT_PROFILER_FUNCTION();
 
 	PBRMaterialDataHeader headerData;
-	headerData.baseColorFactor    = compilationInput.baseColorFactor;
-	headerData.metallicFactor     = compilationInput.metallicFactor;
-	headerData.roughnessFactor    = compilationInput.roughnessFactor;
-	headerData.emissionFactor     = compilationInput.emissionFactor;
-	headerData.clearCoatWeight    = compilationInput.clearCoatWeight;
-	headerData.clearCoatRoughness = compilationInput.clearCoatRoughness;
-	headerData.clearCoatTint      = compilationInput.clearCoatTint;
-	headerData.maxDepthCm         = compilationInput.maxDepthCm;
-	headerData.doubleSided        = compilationInput.doubleSided   ? 1u : 0u;
-	headerData.customOpacity      = compilationInput.customOpacity ? 1u : 0u;
-	headerData.transparent        = compilationInput.transparent   ? 1u : 0u;
-	headerData.contributeToDI     = (compilationInput.emissionFactor != math::Vector3f::Zero() && compilationInput.contributeToDI) ? 1u : 0u;
+	headerData.baseColorFactor      = compilationInput.baseColorFactor;
+	headerData.metallicFactor       = compilationInput.metallicFactor;
+	headerData.roughnessFactor      = compilationInput.roughnessFactor;
+	headerData.emissionFactor       = compilationInput.emissionFactor;
+	headerData.clearCoatWeight      = compilationInput.clearCoatWeight;
+	headerData.clearCoatRoughness   = compilationInput.clearCoatRoughness;
+	headerData.clearCoatTint        = compilationInput.clearCoatTint;
+	headerData.maxDepthCm           = compilationInput.maxDepthCm;
+	headerData.detailMaterialPathID = compilationInput.detailMaterialPathID;
+	headerData.detailUVScale        = compilationInput.detailUVScale;
+	headerData.detailUVOffset       = compilationInput.detailUVOffset;
+	headerData.doubleSided          = compilationInput.doubleSided   ? 1u : 0u;
+	headerData.customOpacity        = compilationInput.customOpacity ? 1u : 0u;
+	headerData.transparent          = compilationInput.transparent   ? 1u : 0u;
+	headerData.contributeToDI       = (compilationInput.emissionFactor != math::Vector3f::Zero() && compilationInput.contributeToDI) ? 1u : 0u;
 
 	lib::DynamicArray<Byte> compiledData;
 
@@ -221,6 +229,12 @@ lib::DynamicArray<Byte> CompilePBRMaterial(const AssetInstance& asset, const PBR
 {
 	SPT_PROFILER_FUNCTION();
 
+	ResourcePathID detailMaterialPathID = InvalidResourcePathID;
+	if (!CompileDetailMaterialReference(asset, definition.detailMaterialPath, OUT detailMaterialPathID))
+	{
+		return {};
+	}
+
 	const lib::Path referencePath         = asset.GetDirectoryPath();
 	const lib::Path baseColorPath         = !definition.baseColorTexPath.empty() ? (referencePath / definition.baseColorTexPath) : lib::Path{};
 	const lib::Path metallicRoughnessPath = !definition.metallicRoughnessTexPath.empty() ? (referencePath / definition.metallicRoughnessTexPath) : lib::Path{};
@@ -250,6 +264,9 @@ lib::DynamicArray<Byte> CompilePBRMaterial(const AssetInstance& asset, const PBR
 	compilationInput.doubleSided          = definition.doubleSided;
 	compilationInput.customOpacity        = definition.customOpacity;
 	compilationInput.contributeToDI       = definition.contributeToDI;
+	compilationInput.detailMaterialPathID = detailMaterialPathID;
+	compilationInput.detailUVScale        = definition.detailUVScale;
+	compilationInput.detailUVOffset       = definition.detailUVOffset;
 
 	rdr::FlushPendingUploads();
 

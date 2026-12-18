@@ -15,6 +15,8 @@ namespace material_compiler
 
 lib::DynamicArray<Byte> CompileDecalMaterial(const AssetInstance& asset, const DecalMaterialDefinition& definition);
 
+Bool CompileDetailMaterialReference(const AssetInstance& asset, const lib::Path& detailMaterialPath, ResourcePathID& outPathID);
+
 } // material_compiler
 
 } // spt::as

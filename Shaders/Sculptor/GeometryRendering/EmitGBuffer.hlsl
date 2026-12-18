@@ -9,6 +9,7 @@
 [[shader_params(MaterialBatchConstants, BATCH)]]
 
 #define SPT_MATERIAL_SAMPLE_CUSTOM_DERIVATIVES 1
+#define SPT_MATERIAL_ENABLE_DETAIL 1
 
 #include "SceneRendering/GPUScene.hlsli"
 #include "Utils/Quaternion.hlsli"

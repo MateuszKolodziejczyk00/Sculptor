@@ -26,6 +26,9 @@ BEGIN_SHADER_STRUCT(MaterialPBRData)
 	SHADER_STRUCT_FIELD(Real32,                                 clearCoatWeight)
 	SHADER_STRUCT_FIELD(Real32,                                 clearCoatRoughness)
 	SHADER_STRUCT_FIELD(math::Vector3f,                         clearCoatTint)
+	SHADER_STRUCT_FIELD(math::Vector2f,                         detailUVScale)
+	SHADER_STRUCT_FIELD(math::Vector2f,                         detailUVOffset)
+	SHADER_STRUCT_FIELD(mat::MaterialDataHandle,                detailMaterial)
 END_SHADER_STRUCT();
 
 
@@ -48,6 +51,8 @@ BEGIN_SHADER_STRUCT(MaterialDecalData)
 	SHADER_STRUCT_FIELD(Real32,                                 clearCoatAlphaFactor)
 	SHADER_STRUCT_FIELD(Real32,                                 clearCoatWeight)
 	SHADER_STRUCT_FIELD(Real32,                                 clearCoatRoughness)
+	SHADER_STRUCT_FIELD(Uint32,                                 blendMode)
+	SHADER_STRUCT_FIELD(Real32,                                 texelsPerUV)
 END_SHADER_STRUCT();
 
 

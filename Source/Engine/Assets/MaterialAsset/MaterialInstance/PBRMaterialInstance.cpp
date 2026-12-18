@@ -1,6 +1,7 @@
 #include "PBRMaterialInstance.h"
 #include "Assertions/Assertions.h"
 #include "MaterialAsset.h"
+#include "AssetsSystem.h"
 #include "MaterialInstance/PBRMaterialCompiler.h"
 #include "MaterialInstance/CompiledMaterial.h"
 #include "MaterialsSubsystem.h"
@@ -85,6 +86,21 @@ void PBRMaterialInstance::Load(const AssetInstance& asset, lib::MTHandle<DDCLoad
 	m_materialData.clearCoatWeight    = materialDataHeader.clearCoatWeight;
 	m_materialData.clearCoatRoughness = materialDataHeader.clearCoatRoughness;
 	m_materialData.clearCoatTint      = materialDataHeader.clearCoatTint;
+
+	m_materialData.detailUVScale  = materialDataHeader.detailUVScale;
+	m_materialData.detailUVOffset = materialDataHeader.detailUVOffset;
+
+	m_detailMaterial = {};
+	if (materialDataHeader.detailMaterialPathID != InvalidResourcePathID)
+	{
+		m_detailMaterial = asset.GetOwningSystem().LoadAssetChecked<MaterialAsset>(materialDataHeader.detailMaterialPathID);
+		m_detailMaterial->AwaitInitialization();
+		m_materialData.detailMaterial = m_detailMaterial->GetMaterialEntity().get<mat::MaterialProxyComponent>().GetMaterialDataHandle();
+	}
+	else
+	{
+		m_materialData.detailMaterial.id = mat::constants::invalidMaterialDataID;
+	}
 
 	const Bool isEmissive = materialDataHeader.emissionFactor.x() > 0.f || materialDataHeader.emissionFactor.y() > 0.f || materialDataHeader.emissionFactor.z() > 0.f;
 

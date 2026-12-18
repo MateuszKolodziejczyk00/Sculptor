@@ -1,0 +1,65 @@
+{
+	"Type": "Scene",
+	"Scene": "RenderTests/Scenes/MaterialsDetail.sptasset",
+	"Camera": {
+		"Location": [
+			-3.5,
+			-1.2,
+			2.2
+		],
+		"Rotation": [
+			-0.10651,
+			0.35622,
+			0.29749
+		],
+		"FOV": 60.0,
+		"Near": 0.05,
+		"Far": 1000.0
+	},
+	"Sun": {
+		"Illuminance": 132000.0,
+		"Direction": [
+			0.6,
+			-0.5,
+			-0.6
+		]
+	},
+	"ViewSettings": {
+		"exposure": {
+			"enableAutoExposure": false,
+			"manualEV100": 15.484
+		},
+		"localTonemap": {
+			"enableLocalExposure": false
+		},
+		"tonemap": {
+			"enableColorDithering": false
+		},
+		"bloom": {
+			"enable": false
+		},
+		"lensFlares": {
+			"enable": false
+		},
+		"dof": {
+			"enable": false
+		},
+		"volumetricFog": {
+			"enableDirLightsInScattering": false
+		},
+		"sunShadows": {
+			"enable": false
+		},
+		"reflections": {
+			"enable": false
+		},
+		"shading": {
+			"enablePOM": false,
+			"enableStochasticLighting": false,
+			"enableColoredAO": false
+		},
+		"upscaler": {
+			"method": 0
+		}
+	}
+}

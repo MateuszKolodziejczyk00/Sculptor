@@ -56,6 +56,14 @@ void DecalMaterialInstance::Load(const AssetInstance& asset, lib::MTHandle<DDCLo
 	m_materialData.clearCoatWeight                = materialDataHeader.clearCoatWeight;
 	m_materialData.clearCoatRoughness             = materialDataHeader.clearCoatRoughness;
 	m_materialData.clearCoatTint                  = materialDataHeader.clearCoatTint;
+	m_materialData.blendMode                      = materialDataHeader.blendMode;
+
+	math::Vector2u maxResolution = math::Vector2u::Zero();
+	for (const MaterialTextureDefinition* textureDef : { &materialDataHeader.baseColorTexture, &materialDataHeader.emissiveTexture, &materialDataHeader.metallicRoughnessTexture, &materialDataHeader.normalsTexture, &materialDataHeader.occlusionTexture })
+	{
+		maxResolution = maxResolution.cwiseMax(textureDef->resolution);
+	}
+	m_materialData.texelsPerUV = static_cast<Real32>(maxResolution.maxCoeff());
 
 	mat::MaterialDefinition materialDefinition;
 	materialDefinition.name = asset.GetName();
