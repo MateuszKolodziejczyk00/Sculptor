@@ -4,9 +4,9 @@
 [[shader_params(RenderSceneConstants, SCENE)]]
 [[shader_params(GPURenderView, VIEW)]]
 
-[[shader_params(EmitGBufferConstants, PARAMS_EMIT_G_BUFFER)]]
+[[shader_params(EmitGBufferConstants, CONSTS)]]
 
-[[shader_params(MaterialBatchConstants, PARAMS_MATERIAL_BATCH)]]
+[[shader_params(MaterialBatchConstants, BATCH)]]
 
 #define SPT_MATERIAL_SAMPLE_CUSTOM_DERIVATIVES 1
 
@@ -60,11 +60,11 @@ void EmitGBuffer_MS(
 	out indices uint3 outTriangles[MAX_NUM_PRIMS]
 	)
 {
-	const uint2 groupLocationOnGrid = uint2(groupID.x % PARAMS_EMIT_G_BUFFER->groupsPerRow, groupID.x / PARAMS_EMIT_G_BUFFER->groupsPerRow);
+	const uint2 groupLocationOnGrid = uint2(groupID.x % CONSTS->groupsPerRow, groupID.x / CONSTS->groupsPerRow);
 	const uint2 globalTileID = groupLocationOnGrid * uint2(MS_GROUP_SIZE_X, MS_GROUP_SIZE_Y) + uint2(localID.x % MS_GROUP_SIZE_X, localID.x / MS_GROUP_SIZE_X);
 
-	const uint2 materialDepthTile = PARAMS_EMIT_G_BUFFER->materialDepthTilesTexture.Load(uint3(globalTileID, 0u)).xy;
-	const uint materialBatchIdx = PARAMS_MATERIAL_BATCH->materialBatchIdx;
+	const uint2 materialDepthTile = CONSTS->materialDepthTilesTexture.Load(uint3(globalTileID, 0u)).xy;
+	const uint materialBatchIdx = BATCH->materialBatchIdx;
 
 	const bool tileContainsMaterial = materialDepthTile.x <= materialBatchIdx && materialBatchIdx <= materialDepthTile.y;
 
@@ -77,13 +77,13 @@ void EmitGBuffer_MS(
 
 	SetMeshOutputCounts(MAX_NUM_VERTS, trianglesNum);
 
-	const float2 groupNDCLocation = -1.f + groupLocationOnGrid * float2(MS_GROUP_SIZE_X, MS_GROUP_SIZE_Y) * PARAMS_EMIT_G_BUFFER->tileSizeNDC;
+	const float2 groupNDCLocation = -1.f + groupLocationOnGrid * float2(MS_GROUP_SIZE_X, MS_GROUP_SIZE_Y) * CONSTS->tileSizeNDC;
 
 	for (uint vertexIdx = localID.x; vertexIdx < MAX_NUM_VERTS; vertexIdx += MS_GROUP_SIZE)
 	{
 		const uint2 vertexLocation = IndexToLocalVertexLocation(vertexIdx);
 
-		const float3 vertexPositionNDC = float3(groupNDCLocation + vertexLocation * PARAMS_EMIT_G_BUFFER->tileSizeNDC, PARAMS_MATERIAL_BATCH->materialBatchDepth);
+		const float3 vertexPositionNDC = float3(groupNDCLocation + vertexLocation * CONSTS->tileSizeNDC, BATCH->materialBatchDepth);
 		OutputVertex vertex;
 		vertex.locationCS = float4(vertexPositionNDC, 1.0f);
 		vertex.screenUV   = (vertexPositionNDC.xy + 1.f) * 0.5f;
@@ -217,7 +217,7 @@ InterpolatedVertexData ProcessTriangle(in const GPUVisibleMeshlet visibleMeshlet
 		vertexData[triangleVertexIdx] = ProcessVertex(entityData, submesh, meshlet, vertexIndices[triangleVertexIdx], INOUT hasTangent);
 	}
 
-	const Barycentrics barycentrics = ComputeTriangleBarycentrics(screenPositionClip, vertexData[0].clipSpace, vertexData[1].clipSpace, vertexData[2].clipSpace, PARAMS_EMIT_G_BUFFER->invScreenResolution);
+	const Barycentrics barycentrics = ComputeTriangleBarycentrics(screenPositionClip, vertexData[0].clipSpace, vertexData[1].clipSpace, vertexData[2].clipSpace, CONSTS->invScreenResolution);
 
 	InterpolatedVertexData interpolatedData = Interpolate(vertexData, barycentrics, hasTangent);
 
@@ -314,9 +314,9 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 {
 	FS_Output output = (FS_Output )0;
 
-	const uint2 pixelCoord = PARAMS_EMIT_G_BUFFER->screenResolution * vertexInput.screenUV;
+	const uint2 pixelCoord = CONSTS->screenResolution * vertexInput.screenUV;
 	
-	const uint packedVisibilityInfo = PARAMS_EMIT_G_BUFFER->visibilityTexture.Load(uint3(pixelCoord, 0u));
+	const uint packedVisibilityInfo = CONSTS->visibilityTexture.Load(uint3(pixelCoord, 0u));
 
 	uint visibleMeshletIdx = 0;
 	uint visibleTriangleIdx = 0;
@@ -324,7 +324,7 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 
 	if (isValidGeometry)
 	{
-		const GPUVisibleMeshlet visibleMeshlet = PARAMS_EMIT_G_BUFFER->visibleMeshlets[visibleMeshletIdx];
+		const GPUVisibleMeshlet visibleMeshlet = CONSTS->visibleMeshlets[visibleMeshletIdx];
 		
 		const float2 screenPositionClip = vertexInput.screenUV * 2.f - 1.f;
 		const InterpolatedVertexData vertexData = ProcessTriangle(visibleMeshlet, visibleTriangleIdx, screenPositionClip);
@@ -351,9 +351,19 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 
 		MaterialEvaluationOutput evaluatedMaterial = EvaluateMaterial(materialEvalParams, materialData);
 
+		evaluatedMaterial.baseColor *= ComputeClearCoatTransmittance(evaluatedMaterial.clearCoatTint, evaluatedMaterial.clearCoatWeight);
+
 #if PASS_ENABLE_DECALS
-		const float linearDepth = ComputeLinearDepth(PARAMS_EMIT_G_BUFFER->depthTexture.Load(uint3(pixelCoord, 0u)).x, VIEW->sceneView);
-		ApplyDecals(*PARAMS_EMIT_G_BUFFER->decals, pixelCoord, linearDepth, materialEvalParams, vertexData.dPdx, vertexData.dPdy, INOUT evaluatedMaterial);
+		const float depth = CONSTS->depthTexture.Load(uint3(pixelCoord, 0u)).x;
+
+		DecalEvaluationParams decalParams;
+		decalParams.worldLocation = vertexData.worldLocation;
+		decalParams.dPdx          = vertexData.dPdx;
+		decalParams.dPdy          = vertexData.dPdy;
+		decalParams.pixelCoord    = pixelCoord;
+		decalParams.linearDepth   = ComputeLinearDepth(depth, VIEW->sceneView);
+
+		ApplyDecals(*CONSTS->decals, decalParams, INOUT evaluatedMaterial);
 #endif // PASS_ENABLE_DECALS
 
 		GBufferData gBufferData;
@@ -386,8 +396,8 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 
 FS_Output EmitTerrainGBuffer_FS(in OutputVertex vertexInput)
 {
-	const uint2  pixelCoord = PARAMS_EMIT_G_BUFFER->screenResolution * vertexInput.screenUV;
-	const float  depth      = PARAMS_EMIT_G_BUFFER->depthTexture.Load(uint3(pixelCoord, 0u)).x;
+	const uint2  pixelCoord = CONSTS->screenResolution * vertexInput.screenUV;
+	const float  depth      = CONSTS->depthTexture.Load(uint3(pixelCoord, 0u)).x;
 	const float3 ndc        = float3(vertexInput.screenUV * 2.f - 1.f, depth);
 
 	const float3 locationWS = NDCToWorldSpace(ndc, VIEW->sceneView);
@@ -460,16 +470,16 @@ FS_Output EmitTerrainGBuffer_FS(in OutputVertex vertexInput)
 
 FS_Output EmitGrassGBuffer_FS(in OutputVertex vertexInput)
 {
-	const uint2 pixelCoord = PARAMS_EMIT_G_BUFFER->screenResolution * vertexInput.screenUV;
+	const uint2 pixelCoord = CONSTS->screenResolution * vertexInput.screenUV;
 	
-	const uint packedVisibilityInfo = PARAMS_EMIT_G_BUFFER->visibilityTexture.Load(uint3(pixelCoord, 0u));
+	const uint packedVisibilityInfo = CONSTS->visibilityTexture.Load(uint3(pixelCoord, 0u));
 
 	uint grassBladeIdx = 0;
 	uint triangleIdx = 0;
 	uint lodIdx = 0;
 	UnpackGrassVisibilityInfo(packedVisibilityInfo, OUT grassBladeIdx, OUT triangleIdx, OUT lodIdx);
 
-	const GrassBladeDef bladeDef = PARAMS_EMIT_G_BUFFER->grassBladeDefsLODs[lodIdx].Load(grassBladeIdx);
+	const GrassBladeDef bladeDef = CONSTS->grassBladeDefsLODs[lodIdx].Load(grassBladeIdx);
 
 	GrassVertexProcessor grassProcessor = GrassVertexProcessor::Create(bladeDef);
 
@@ -480,7 +490,7 @@ FS_Output EmitGrassGBuffer_FS(in OutputVertex vertexInput)
 	const float4 triangleVertexCS1 = mul(VIEW->sceneView.viewProjectionMatrix, float4(triangleVertex[1].location, 1.f));
 	const float4 triangleVertexCS2 = mul(VIEW->sceneView.viewProjectionMatrix, float4(triangleVertex[2].location, 1.f));
 	const float2 screenPositionClip = vertexInput.screenUV * 2.f - 1.f;
-	const Barycentrics barycentrics = ComputeTriangleBarycentrics(screenPositionClip, triangleVertexCS0, triangleVertexCS1, triangleVertexCS2, PARAMS_EMIT_G_BUFFER->invScreenResolution);
+	const Barycentrics barycentrics = ComputeTriangleBarycentrics(screenPositionClip, triangleVertexCS0, triangleVertexCS1, triangleVertexCS2, CONSTS->invScreenResolution);
 
 	const float3 locationWS = InterpolateAttribute<float3>(triangleVertex[0].location, triangleVertex[1].location, triangleVertex[2].location, barycentrics);
 	float3 triangleNormal = normalize(InterpolateAttribute<float3>(triangleVertex[0].normal, triangleVertex[1].normal, triangleVertex[2].normal, barycentrics));

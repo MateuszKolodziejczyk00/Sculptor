@@ -40,6 +40,7 @@ struct MaterialEvaluationOutput
 
 	float   clearCoatWeight;
 	float   clearCoatRoughness;
+	float3  clearCoatTint;
 
 	float   occlusion;
 

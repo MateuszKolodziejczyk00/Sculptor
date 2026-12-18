@@ -73,6 +73,7 @@ struct PBRMaterialCompilationInput
 
 	Real32 clearCoatWeight    = 0.f;
 	Real32 clearCoatRoughness = 0.f;
+	math::Vector3f clearCoatTint = math::Vector3f::Ones();
 
 	lib::SharedPtr<rdr::TextureView> displacementTex;
 	Real32 displacementScale = 1.f;
@@ -95,6 +96,7 @@ static lib::DynamicArray<Byte> CompilePBRMaterialImpl(const AssetInstance& asset
 	headerData.emissionFactor     = compilationInput.emissionFactor;
 	headerData.clearCoatWeight    = compilationInput.clearCoatWeight;
 	headerData.clearCoatRoughness = compilationInput.clearCoatRoughness;
+	headerData.clearCoatTint      = compilationInput.clearCoatTint;
 	headerData.maxDepthCm         = compilationInput.maxDepthCm;
 	headerData.doubleSided        = compilationInput.doubleSided   ? 1u : 0u;
 	headerData.customOpacity      = compilationInput.customOpacity ? 1u : 0u;
@@ -243,6 +245,7 @@ lib::DynamicArray<Byte> CompilePBRMaterial(const AssetInstance& asset, const PBR
 	compilationInput.emissionFactor       = definition.emissionFactor;
 	compilationInput.clearCoatWeight      = definition.clearCoatWeight;
 	compilationInput.clearCoatRoughness   = definition.clearCoatRoughness;
+	compilationInput.clearCoatTint        = definition.clearCoatTint;
 	compilationInput.maxDepthCm           = definition.maxDepthCm;
 	compilationInput.doubleSided          = definition.doubleSided;
 	compilationInput.customOpacity        = definition.customOpacity;

@@ -26,6 +26,7 @@ struct PBRMaterialDefinition
 
 	Real32 clearCoatWeight    = 0.f;
 	Real32 clearCoatRoughness = 0.f;
+	math::Vector3f clearCoatTint = math::Vector3f::Ones();
 
 	lib::Path depthTexPath;
 	Real32 maxDepthCm = s_defultMaxDepthCm;
@@ -57,6 +58,7 @@ struct PBRMaterialDefinition
 
 		serializer.Serialize("ClearCoatWeight",    clearCoatWeight);
 		serializer.Serialize("ClearCoatRoughness", clearCoatRoughness);
+		serializer.Serialize("ClearCoatTint",      clearCoatTint);
 
 		serializer.Serialize("DoubleSided",    doubleSided);
 		serializer.Serialize("CustomOpacity",  customOpacity);

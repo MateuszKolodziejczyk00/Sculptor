@@ -86,6 +86,7 @@ struct DefaultPBRMaterial : IMaterial
 		output.roughness          = roughness;
 		output.clearCoatWeight    = materialData.clearCoatWeight;
 		output.clearCoatRoughness = materialData.clearCoatRoughness;
+		output.clearCoatTint      = materialData.clearCoatTint;
 		output.baseColor          = baseColor;
 		output.metallic           = metallic;
 		output.emissiveColor      = emissiveColor;

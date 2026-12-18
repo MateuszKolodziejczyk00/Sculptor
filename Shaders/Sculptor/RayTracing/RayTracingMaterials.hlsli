@@ -120,7 +120,8 @@ MaterialEvaluationOutput EvaluateMat_StaticMesh(const RTInstanceInterface instan
 	materialEvalParams.uv = uv;
 	materialEvalParams.worldLocation = WorldRayOrigin() + RayTCurrent() * WorldRayDirection();
 
-	const MaterialEvaluationOutput evaluatedMaterial = EvaluateMaterial(materialEvalParams, materialData);
+	MaterialEvaluationOutput evaluatedMaterial = EvaluateMaterial(materialEvalParams, materialData);
+	evaluatedMaterial.baseColor *= ComputeClearCoatTransmittance(evaluatedMaterial.clearCoatTint, evaluatedMaterial.clearCoatWeight);
 
 	return evaluatedMaterial;
 }

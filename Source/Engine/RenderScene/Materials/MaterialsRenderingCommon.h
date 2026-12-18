@@ -25,6 +25,7 @@ BEGIN_SHADER_STRUCT(MaterialPBRData)
 	SHADER_STRUCT_FIELD(Real32,                                 roughnessFactor)
 	SHADER_STRUCT_FIELD(Real32,                                 clearCoatWeight)
 	SHADER_STRUCT_FIELD(Real32,                                 clearCoatRoughness)
+	SHADER_STRUCT_FIELD(math::Vector3f,                         clearCoatTint)
 END_SHADER_STRUCT();
 
 
@@ -36,6 +37,7 @@ BEGIN_SHADER_STRUCT(MaterialDecalData)
 	SHADER_STRUCT_FIELD(gfx::ConstSRVTexture2D<math::Vector2f>, metallicRoughnessTexture)
 	SHADER_STRUCT_FIELD(gfx::ConstSRVTexture2D<math::Vector2f>, normalsTexture)
 	SHADER_STRUCT_FIELD(gfx::ConstSRVTexture2D<Real32>,         occlusionTexture)
+	SHADER_STRUCT_FIELD(math::Vector3f,                         clearCoatTint)
 	SHADER_STRUCT_FIELD(Real32,                                 metallicFactor)
 	SHADER_STRUCT_FIELD(Real32,                                 roughnessFactor)
 	SHADER_STRUCT_FIELD(gfx::ConstSRVTexture2D<math::Vector2f>, normalsColorAlphaTexture)

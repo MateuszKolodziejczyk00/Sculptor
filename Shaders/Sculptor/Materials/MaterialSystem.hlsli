@@ -66,6 +66,11 @@ MaterialEvaluationOutput EvaluateMaterial(MaterialEvaluationParameters evalParam
 	return PermutationMaterial::Evaluate(sampler, evalParams, materialData);
 }
 
+float3 ComputeClearCoatTransmittance(in float3 tint, in float weight)
+{
+	return lerp(1.f, tint, weight);
+}
+
 
 #ifdef PARAM_RenderSceneConstants
 

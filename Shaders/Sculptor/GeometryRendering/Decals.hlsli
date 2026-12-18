@@ -38,6 +38,7 @@ struct DecalMaterialOutput
 
 	float  clearCoatWeight;
 	float  clearCoatRoughness;
+	float3 clearCoatTint;
 	float  clearCoatAlpha;
 };
 
@@ -68,6 +69,7 @@ DecalMaterialOutput EvaluateDecalMaterial(in DefaultMaterialSampler sampler, in 
 	output.roughnessAlpha     = roughnessClearCoatAlpha.x;
 	output.clearCoatWeight    = data.clearCoatWeight;
 	output.clearCoatRoughness = data.clearCoatRoughness;
+	output.clearCoatTint      = data.clearCoatTint;
 	output.clearCoatAlpha     = roughnessClearCoatAlpha.y;
 
 	if (output.colorAlpha > 0.f)
@@ -112,9 +114,26 @@ DecalMaterialOutput EvaluateDecalMaterial(in DefaultMaterialSampler sampler, in 
 }
 
 
-void ApplyDecal(in GPUDecal decal, in MaterialEvaluationParameters evalParams, in float3 dPdx, in float3 dPdy, inout MaterialEvaluationOutput material)
+struct DecalEvaluationParams
 {
-	const float3 locationDS = mul(decal.worldToDecal, float4(evalParams.worldLocation, 1.f)).xyz;
+	float3 worldLocation;
+	float3 dPdx;
+	float3 dPdy;
+	uint2  pixelCoord;
+	float  linearDepth;
+};
+
+
+struct DecalCluster
+{
+	uint idx;
+	uint fineIdx;
+};
+
+
+void ApplyDecal(in GPUDecal decal, in DecalEvaluationParams params, inout MaterialEvaluationOutput material)
+{
+	const float3 locationDS = mul(decal.worldToDecal, float4(params.worldLocation, 1.f)).xyz;
 
 	const float3 decalForward = normalize(decal.worldToDecal[0].xyz);
 	const float angleFade = smoothstep(DECAL_ANGLE_FADE_BEGIN, DECAL_ANGLE_FADE_END, dot(material.geometryNormal, decalForward));
@@ -124,8 +143,8 @@ void ApplyDecal(in GPUDecal decal, in MaterialEvaluationParameters evalParams, i
 		return;
 	}
 
-	const float3 dLocationDS_dx = mul((float3x3)decal.worldToDecal, dPdx);
-	const float3 dLocationDS_dy = mul((float3x3)decal.worldToDecal, dPdy);
+	const float3 dLocationDS_dx = mul((float3x3)decal.worldToDecal, params.dPdx);
+	const float3 dLocationDS_dy = mul((float3x3)decal.worldToDecal, params.dPdy);
 
 	TextureCoord decalUV;
 	// +X is the surface normal, so viewer looks along -X and sees -Y as right. Texture V grows downward, so it goes along -Z
@@ -136,12 +155,13 @@ void ApplyDecal(in GPUDecal decal, in MaterialEvaluationParameters evalParams, i
 	// Decal normal map perturbs current shading normal
 	const float3 decalTangent = -normalize(decal.worldToDecal[1].xyz);
 
-	MaterialEvaluationParameters decalEvalParams = evalParams;
-	decalEvalParams.normal     = material.shadingNormal;
-	decalEvalParams.tangent    = normalize(decalTangent - material.shadingNormal * dot(decalTangent, material.shadingNormal));
-	decalEvalParams.bitangent  = cross(decalEvalParams.tangent, material.shadingNormal);
-	decalEvalParams.hasTangent = true;
-	decalEvalParams.uv         = decalUV;
+	MaterialEvaluationParameters decalEvalParams;
+	decalEvalParams.normal        = material.shadingNormal;
+	decalEvalParams.tangent       = normalize(decalTangent - material.shadingNormal * dot(decalTangent, material.shadingNormal));
+	decalEvalParams.bitangent     = cross(material.shadingNormal, decalEvalParams.tangent);
+	decalEvalParams.hasTangent    = true;
+	decalEvalParams.uv            = decalUV;
+	decalEvalParams.worldLocation = params.worldLocation;
 
 	const MaterialDecalData decalData = LoadMaterialDataInternal<MaterialDecalData>(decal.materialDataHandle);
 
@@ -164,14 +184,17 @@ void ApplyDecal(in GPUDecal decal, in MaterialEvaluationParameters evalParams, i
 	material.clearCoatRoughness = lerp(material.clearCoatRoughness, decalMaterial.clearCoatRoughness, clearCoatAlpha);
 	// Decals can only darken occlusion
 	material.occlusion         *= lerp(1.f, decalMaterial.occlusion, normalsAlpha);
+
+	// Decal coat lies on top of the surface, whose own coat absorption is already in the base color
+	material.baseColor         *= ComputeClearCoatTransmittance(decalMaterial.clearCoatTint, clearCoatAlpha * decalMaterial.clearCoatWeight);
 }
 
 
-void ApplyClusterDecals(in GPUDecalsViewData decalsData, in uint clusterIdx, in uint fineClusterIdx, in MaterialEvaluationParameters evalParams, in float3 dPdx, in float3 dPdy, inout MaterialEvaluationOutput material)
+void ApplyClusterDecals(in GPUDecalsViewData decalsData, in DecalCluster cluster, in DecalEvaluationParams params, inout MaterialEvaluationOutput material)
 {
-	const uint decalsNum     = decalsData.clustersDecalsNum.Load(clusterIdx);
-	const uint clusterOffset = clusterIdx * MAX_DECALS_PER_CLUSTER;
-	const uint masksOffset   = fineClusterIdx * DECAL_FINE_CLUSTER_MASK_WORDS_NUM;
+	const uint decalsNum     = decalsData.clustersDecalsNum.Load(cluster.idx);
+	const uint clusterOffset = cluster.idx * MAX_DECALS_PER_CLUSTER;
+	const uint masksOffset   = cluster.fineIdx * DECAL_FINE_CLUSTER_MASK_WORDS_NUM;
 
 	for (uint wordIdx = 0u; wordIdx * 32u < decalsNum; ++wordIdx)
 	{
@@ -187,38 +210,42 @@ void ApplyClusterDecals(in GPUDecalsViewData decalsData, in uint clusterIdx, in 
 			mask &= mask - 1u;
 
 			const uint decalIdx = decalsData.clustersDecals.Load(clusterOffset + wordIdx * 32u + bitIdx);
-			ApplyDecal(decalsData.decals.Load(decalIdx), evalParams, dPdx, dPdy, INOUT material);
+			ApplyDecal(decalsData.decals.Load(decalIdx), params, INOUT material);
 		}
 	}
 }
 
 
 // Applies decals of pixel's cluster in priority order
-void ApplyDecals(in GPUDecalsViewData decalsData, in uint2 pixelCoord, in float linearDepth, in MaterialEvaluationParameters evalParams, in float3 dPdx, in float3 dPdy, inout MaterialEvaluationOutput material)
+void ApplyDecals(in GPUDecalsViewData decalsData, in DecalEvaluationParams params, inout MaterialEvaluationOutput material)
 {
-	if (linearDepth >= decalsData.maxDistance)
+	if (params.linearDepth >= decalsData.maxDistance)
 	{
 		return;
 	}
 
-	const uint2 tile           = pixelCoord / DECAL_CLUSTERS_TILE_SIZE;
-	const uint2 fineTile       = pixelCoord / DECAL_CLUSTERS_FINE_TILE_SIZE;
-	const uint  sliceIdx       = GetDecalClusterSliceIdx(linearDepth, decalsData.clusterSlicesNum, decalsData.maxDistance);
-	const uint  clusterIdx     = GetDecalClusterIdx(tile, sliceIdx, decalsData.clustersTilesNum);
-	const uint  fineClusterIdx = GetDecalClusterIdx(fineTile, sliceIdx, decalsData.fineClustersTilesNum);
+	const uint2 tile     = params.pixelCoord / DECAL_CLUSTERS_TILE_SIZE;
+	const uint2 fineTile = params.pixelCoord / DECAL_CLUSTERS_FINE_TILE_SIZE;
+	const uint  sliceIdx = GetDecalClusterSliceIdx(params.linearDepth, decalsData.clusterSlicesNum, decalsData.maxDistance);
+
+	DecalCluster cluster;
+	cluster.idx     = GetDecalClusterIdx(tile, sliceIdx, decalsData.clustersTilesNum);
+	cluster.fineIdx = GetDecalClusterIdx(fineTile, sliceIdx, decalsData.fineClustersTilesNum);
 
 #if DECALS_SCALARIZATION
 	while (true)
 	{
-		const uint waveClusterIdx = WaveReadLaneFirst(clusterIdx);
-		if (waveClusterIdx == clusterIdx)
+		const uint waveClusterIdx = WaveReadLaneFirst(cluster.idx);
+		if (waveClusterIdx == cluster.idx)
 		{
-			ApplyClusterDecals(decalsData, waveClusterIdx, fineClusterIdx, evalParams, dPdx, dPdy, INOUT material);
+			// Wave-uniform value lets the compiler scalarize cluster loads
+			cluster.idx = waveClusterIdx;
+			ApplyClusterDecals(decalsData, cluster, params, INOUT material);
 			break;
 		}
 	}
 #else
-	ApplyClusterDecals(decalsData, clusterIdx, fineClusterIdx, evalParams, dPdx, dPdy, INOUT material);
+	ApplyClusterDecals(decalsData, cluster, params, INOUT material);
 #endif // DECALS_SCALARIZATION
 }
 

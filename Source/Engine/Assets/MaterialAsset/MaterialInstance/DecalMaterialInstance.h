@@ -50,6 +50,8 @@ struct DecalMaterialDefinition
 
 	Real32 clearCoatWeight    = 0.f;
 	Real32 clearCoatRoughness = 0.f;
+	// Color of a white surface seen through the clear coat (absorption on the way in and out)
+	math::Vector3f clearCoatTint = math::Vector3f::Ones();
 
 	DecalAlphaSource colorAlpha;
 	DecalAlphaSource normalsAlpha;
@@ -72,6 +74,7 @@ struct DecalMaterialDefinition
 
 		serializer.Serialize("ClearCoatWeight",    clearCoatWeight);
 		serializer.Serialize("ClearCoatRoughness", clearCoatRoughness);
+		serializer.Serialize("ClearCoatTint",      clearCoatTint);
 
 		serializer.Serialize("ColorAlpha",     colorAlpha);
 		serializer.Serialize("NormalsAlpha",   normalsAlpha);

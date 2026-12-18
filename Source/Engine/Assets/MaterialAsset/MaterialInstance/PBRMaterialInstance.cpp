@@ -84,6 +84,7 @@ void PBRMaterialInstance::Load(const AssetInstance& asset, lib::MTHandle<DDCLoad
 
 	m_materialData.clearCoatWeight    = materialDataHeader.clearCoatWeight;
 	m_materialData.clearCoatRoughness = materialDataHeader.clearCoatRoughness;
+	m_materialData.clearCoatTint      = materialDataHeader.clearCoatTint;
 
 	const Bool isEmissive = materialDataHeader.emissionFactor.x() > 0.f || materialDataHeader.emissionFactor.y() > 0.f || materialDataHeader.emissionFactor.z() > 0.f;
 

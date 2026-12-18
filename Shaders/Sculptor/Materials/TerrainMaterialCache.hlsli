@@ -99,6 +99,7 @@ struct TerrainCacheMaterial : IMaterial
 		output.roughness          = roughness;
 		output.clearCoatWeight    = 0.f;
 		output.clearCoatRoughness = 0.1f;
+		output.clearCoatTint      = 1.f;
 		output.roughness          = roughness;
 		output.baseColor          = baseColor;
 		output.metallic           = metallic;

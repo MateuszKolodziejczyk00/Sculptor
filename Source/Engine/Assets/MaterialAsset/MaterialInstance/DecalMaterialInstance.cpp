@@ -55,6 +55,7 @@ void DecalMaterialInstance::Load(const AssetInstance& asset, lib::MTHandle<DDCLo
 	m_materialData.clearCoatAlphaFactor           = materialDataHeader.clearCoatAlphaFactor;
 	m_materialData.clearCoatWeight                = materialDataHeader.clearCoatWeight;
 	m_materialData.clearCoatRoughness             = materialDataHeader.clearCoatRoughness;
+	m_materialData.clearCoatTint                  = materialDataHeader.clearCoatTint;
 
 	mat::MaterialDefinition materialDefinition;
 	materialDefinition.name = asset.GetName();

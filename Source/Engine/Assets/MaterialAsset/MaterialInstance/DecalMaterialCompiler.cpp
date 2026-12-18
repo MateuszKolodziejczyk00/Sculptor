@@ -73,6 +73,7 @@ lib::DynamicArray<Byte> CompileDecalMaterial(const AssetInstance& asset, const D
 	headerData.roughnessFactor      = definition.roughnessFactor;
 	headerData.clearCoatWeight      = definition.clearCoatWeight;
 	headerData.clearCoatRoughness   = definition.clearCoatRoughness;
+	headerData.clearCoatTint        = definition.clearCoatTint;
 	headerData.colorAlphaFactor     = definition.colorAlpha.factor;
 	headerData.normalsAlphaFactor   = definition.normalsAlpha.factor;
 	headerData.roughnessAlphaFactor = definition.roughnessAlpha.factor;

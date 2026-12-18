@@ -44,6 +44,7 @@ struct PBRMaterialDataHeader
 	Real32 maxDepthCm              = 0.f;
 	Real32 clearCoatWeight         = 0.f;
 	Real32 clearCoatRoughness      = 0.f;
+	math::Vector3f clearCoatTint   = math::Vector3f::Ones();
 
 	Uint8 doubleSided    = 0u;
 	Uint8 customOpacity  = 0u;
@@ -70,6 +71,7 @@ struct DecalMaterialDataHeader
 	Real32 roughnessFactor         = 0.f;
 	Real32 clearCoatWeight         = 0.f;
 	Real32 clearCoatRoughness      = 0.f;
+	math::Vector3f clearCoatTint   = math::Vector3f::Ones();
 
 	Real32 colorAlphaFactor     = 0.f;
 	Real32 normalsAlphaFactor   = 0.f;
