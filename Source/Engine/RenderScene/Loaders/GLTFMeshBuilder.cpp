@@ -93,6 +93,12 @@ void GLTFMeshBuilder::BuildMesh(lib::MemoryArena& memoryArena, const cgltf_mesh&
 			const lib::Span<Real32> tangentVals = priv::UnpackFloats(memoryArena, *tangentsAccessor);
 			const lib::Span<math::Vector4f> tangents = lib::Span<math::Vector4f>(reinterpret_cast<math::Vector4f*>(tangentVals.data()), tangentVals.size() / 4);
 
+			// glTF bitangent points to -V, engine bitangent to +V
+			for (math::Vector4f& tangent : tangents)
+			{
+				tangent.w() = -tangent.w();
+			}
+
 			lib::Span<Uint32> encodedTangents = memoryArena.AllocateSpanUninitialized<Uint32>(tangents.size());
 
 			mesh_encoding::EncodeMeshTangents(encodedTangents, tangents);

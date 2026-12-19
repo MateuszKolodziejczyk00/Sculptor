@@ -39,6 +39,7 @@ enum class EMaterialMipsFilter
 
 lib::SharedPtr<rdr::TextureView> TryLoadTexture(const lib::Path& path);
 
+rg::RGTextureViewHandle ConvertNormalMapToEngineSpace(rg::RenderGraphBuilder& graphBuilder, rg::RGTextureViewHandle loadedNormals);
 rg::RGTextureViewHandle GenerateHeightMapFromNormals(rg::RenderGraphBuilder& graphBuilder, rg::RGTextureViewHandle normals, rg::RGTextureViewHandle alpha, Real32 maxDepthCm);
 rg::RGTextureViewHandle GenerateOcclusionMap(rg::RenderGraphBuilder& graphBuilder, rg::RGTextureViewHandle depth, rg::RGTextureViewHandle normals, rg::RGTextureViewHandle alpha, Real32 maxDepthCm);
 

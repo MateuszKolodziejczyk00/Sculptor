@@ -154,8 +154,6 @@ void GenerateCS(CS_INPUT input)
 	float3 normal = PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->normals.Load(coords).xyz;
 	normal.xy = normal.xy * 2.f - 1.f;
 	normal = normalize(normal);
-	// OpenGL green points to -V, rays walk in image space (+y = +V)
-	normal.y = -normal.y;
 
 #if QUALITY == 0
 	const float occlusion = EvaluateGTAO(coords, resolution, rcpResolution, normal);

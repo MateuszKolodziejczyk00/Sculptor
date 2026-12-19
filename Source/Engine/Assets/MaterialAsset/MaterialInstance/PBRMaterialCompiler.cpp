@@ -147,11 +147,16 @@ static lib::DynamicArray<Byte> CompilePBRMaterialImpl(const AssetInstance& asset
 
 		const auto [loadedBaseColor, baseColor]                 = acquireRGTextures(compilationInput.baseColorTex,         rhi::EFragmentFormat::RGBA8_UN_Float);
 		const auto [loadedEmissive, emissive]                   = acquireRGTextures(compilationInput.emissiveTex,          rhi::EFragmentFormat::RGBA8_UN_Float);
-		const auto [loadedNormals, normals]                     = acquireRGTextures(compilationInput.normalsTex,           rhi::EFragmentFormat::RG8_UN_Float);
+		auto [loadedNormals, normals]                           = acquireRGTextures(compilationInput.normalsTex,           rhi::EFragmentFormat::RG8_UN_Float);
 		auto [loadedMetallicRoughness, metallicRoughness]       = acquireRGTextures(compilationInput.metallicRoughnessTex, rhi::EFragmentFormat::RGBA8_UN_Float);
 		auto [loadedDepth, depth]                               = acquireRGTextures(compilationInput.depthTex,             rhi::EFragmentFormat::R8_UN_Float);
 		const auto [loadedRoughness, roughness]                 = acquireRGTextures(compilationInput.roughnessTex,         rhi::EFragmentFormat::RGBA8_UN_Float);
 		const auto [loadedDisplacement, displacement]           = acquireRGTextures(compilationInput.displacementTex,      rhi::EFragmentFormat::R8_UN_Float);
+
+		if (loadedNormals.IsValid())
+		{
+			loadedNormals = ConvertNormalMapToEngineSpace(graphBuilder, loadedNormals);
+		}
 
 		if (metallicRoughness.IsValid() && roughness.IsValid())
 		{

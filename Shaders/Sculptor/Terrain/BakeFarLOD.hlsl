@@ -40,7 +40,7 @@ void BakeFarLODCS(CS_INPUT input)
 
 			const float3 normal    = float3(0.f, 0.f, 1.f);
 			const float3 tangent   = float3(1.f, 0.f, 0.f);
-			const float3 bitangent = float3(0.f, -1.f, 0.f);
+			const float3 bitangent = float3(0.f, 1.f, 0.f);
 
 			MaterialEvaluationParameters evalParams;
 			evalParams.normal        = normal;

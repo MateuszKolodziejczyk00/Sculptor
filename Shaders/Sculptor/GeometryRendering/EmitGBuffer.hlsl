@@ -350,7 +350,7 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 		MaterialDepthData materialDepthData;
 		if (PermutationMaterial::TryGetDepthData(materialData, OUT materialDepthData) && materialDepthData.depthTexture.IsValid())
 		{
-			const float3x3 tbn = float3x3(vertexData.tangent, -vertexData.bitangent, vertexData.normal);
+			const float3x3 tbn = float3x3(vertexData.tangent, vertexData.bitangent, vertexData.normal);
 			const float3 toViewTS = normalize(mul(tbn, toViewWS));
 			pomDepth = ApplyParallax(materialEvalParams, materialDepthData, BindlessSamplers::MaterialAniso(), toViewTS, vertexData.uvScale);
 			pomDepth *=  100.f / POM_MAX_DEPTH_OFFSET_CM;
@@ -437,7 +437,7 @@ FS_Output EmitTerrainGBuffer_FS(in OutputVertex vertexInput)
 	TerrainPOMData terrainPOM = GetTerrainPOMDepthData(materialEvalParams);
 	if (terrainPOM.matDepth.depthTexture.IsValid())
 	{
-		const float3x3 tbn = float3x3(terrainTangent, -terrainBitangent, terrainNormal);
+		const float3x3 tbn = float3x3(terrainTangent, terrainBitangent, terrainNormal);
 		const float3 toViewTS = normalize(mul(tbn, toViewWS));
 
 		pomDepth = ApplyParallax(terrainPOM.uv, terrainPOM.matDepth, BindlessSamplers::LinearRepeat(), toViewTS, terrainPOM.uvScale);

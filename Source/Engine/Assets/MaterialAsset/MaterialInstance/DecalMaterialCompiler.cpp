@@ -125,7 +125,12 @@ lib::DynamicArray<Byte> CompileDecalMaterial(const AssetInstance& asset, const D
 		const auto [loadedEmissive, emissive]             = acquireRGTextures(emissiveTex,          rhi::EFragmentFormat::RGBA8_UN_Float);
 		auto [loadedMetallicRoughness, metallicRoughness] = acquireRGTextures(metallicRoughnessTex, rhi::EFragmentFormat::RGBA8_UN_Float);
 		const auto [loadedRoughness, roughness]           = acquireRGTextures(roughnessTex,         rhi::EFragmentFormat::RGBA8_UN_Float);
-		const auto [loadedNormals, normals]               = acquireRGTextures(normalsTex,           rhi::EFragmentFormat::RG8_UN_Float);
+		auto [loadedNormals, normals]                     = acquireRGTextures(normalsTex,           rhi::EFragmentFormat::RG8_UN_Float);
+
+		if (loadedNormals.IsValid())
+		{
+			loadedNormals = ConvertNormalMapToEngineSpace(graphBuilder, loadedNormals);
+		}
 
 		const auto acquireExternalTexture = [&graphBuilder](const lib::SharedPtr<rdr::TextureView>& texture)
 		{

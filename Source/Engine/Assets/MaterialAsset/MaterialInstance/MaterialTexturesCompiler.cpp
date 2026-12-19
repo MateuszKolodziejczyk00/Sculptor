@@ -36,6 +36,37 @@ lib::SharedPtr<rdr::TextureView> TryLoadTexture(const lib::Path& path)
 }
 
 
+BEGIN_SHADER_STRUCT(ConvertNormalMapConstants)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2DRef<math::Vector4f>, loadedNormals)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture2DRef<math::Vector4f>, rwNormals)
+END_SHADER_STRUCT();
+
+
+SIMPLE_COMPUTE_PSO(ConvertNormalMapPSO, "Sculptor/Materials/ConvertNormalMap.hlsl", ConvertNormalMapCS);
+
+
+rg::RGTextureViewHandle ConvertNormalMapToEngineSpace(rg::RenderGraphBuilder& graphBuilder, rg::RGTextureViewHandle loadedNormals)
+{
+	SPT_PROFILER_FUNCTION();
+
+	SPT_CHECK(loadedNormals.IsValid());
+
+	const math::Vector2u resolution = loadedNormals->GetResolution2D();
+	const rg::RGTextureViewHandle normals = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Engine Space Normals"), rg::TextureDef(resolution, rhi::EFragmentFormat::RGBA8_UN_Float));
+
+	ConvertNormalMapConstants constants;
+	constants.loadedNormals = loadedNormals;
+	constants.rwNormals     = normals;
+
+	graphBuilder.Dispatch(RG_DEBUG_NAME("Convert Normal Map"),
+						  ConvertNormalMapPSO::pso,
+						  math::Vector3u(math::Utils::DivideCeil(resolution.x(), 16u), math::Utils::DivideCeil(resolution.y(), 16u), 1u),
+						  constants);
+
+	return normals;
+}
+
+
 BEGIN_SHADER_STRUCT(GenerateDepthMapFromNormalsConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         alpha)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, normals)

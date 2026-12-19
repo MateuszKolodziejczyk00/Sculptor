@@ -61,8 +61,6 @@ void GenerateCS(CS_INPUT input)
 			float3 normal = PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS->normals.Load(int2(sampleCoords)).xyz;
 			normal.xy = normal.xy * 2.f - 1.f;
 			normal = normalize(normal);
-			// OpenGL green points to -V, rays walk in image space (+y = +V)
-			normal.y = -normal.y;
 
 			const float slope = -dot(normal, float3(dir, 0.f));
 			const float heightDiff = slope * POM_PIXEL_FOOTPRINT;
