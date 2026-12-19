@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "Lights", "Fog"],
 	"Scene": "RenderTests/Scenes/FogLocalLights.sptasset",
 	"Camera": {
 		"Location": [

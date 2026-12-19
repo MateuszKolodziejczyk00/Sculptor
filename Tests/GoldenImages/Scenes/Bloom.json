@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "PostProcess"],
 	"Scene": "RenderTests/Scenes/Bloom.sptasset",
 	"Camera": {
 		"Location": [

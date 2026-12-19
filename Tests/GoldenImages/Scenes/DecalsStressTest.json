@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation", "Perf"],
+	"Tags": ["Validation", "Perf", "Decals", "Geometry"],
 	"Scene": "RenderTests/Scenes/DecalsStressTest.sptasset",
 	"Camera": {
 		"Location": [

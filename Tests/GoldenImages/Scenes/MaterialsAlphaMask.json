@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "MinValidation", "Materials", "Geometry", "Shadows", "RayTracing"],
 	"Scene": "RenderTests/Scenes/MaterialsAlphaMask.sptasset",
 	"Camera": {
 		"Location": [

@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "Geometry", "Terrain", "Shadows", "RayTracing"],
 	"Scene": "RenderTests/Scenes/Terrain.sptasset",
 	"Camera": {
 		"Location": [

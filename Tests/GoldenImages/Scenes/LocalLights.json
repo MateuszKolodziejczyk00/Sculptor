@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "MinValidation", "Geometry", "Lights", "Shadows"],
 	"Scene": "RenderTests/Scenes/LocalLights.sptasset",
 	"Camera": {
 		"Location": [

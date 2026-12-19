@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "MinValidation", "Geometry", "Terrain"],
 	"Scene": "RenderTests/Scenes/Grass.sptasset",
 	"Camera": {
 		"Location": [

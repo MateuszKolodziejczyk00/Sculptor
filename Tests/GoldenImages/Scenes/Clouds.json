@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "Atmosphere"],
 	"Scene": "RenderTests/Scenes/Clouds.sptasset",
 	"Camera": {
 		"Location": [

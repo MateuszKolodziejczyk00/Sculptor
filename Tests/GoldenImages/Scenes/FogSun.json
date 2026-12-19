@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "Shadows", "Fog"],
 	"Scene": "RenderTests/Scenes/FogSun.sptasset",
 	"Camera": {
 		"Location": [

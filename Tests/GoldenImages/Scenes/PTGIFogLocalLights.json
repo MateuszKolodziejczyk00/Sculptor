@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "MinValidation", "Lights", "GI", "RayTracing", "Fog", "AntiAliasing"],
 	"Scene": "RenderTests/Scenes/PTGIFogLocalLights.sptasset",
 	"Camera": {
 		"Location": [

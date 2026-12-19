@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "AntiAliasing"],
 	"Scene": "RenderTests/Scenes/TAA.sptasset",
 	"Camera": {
 		"Location": [

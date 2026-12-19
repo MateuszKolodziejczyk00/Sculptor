@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "Lights"],
 	"Scene": "RenderTests/Scenes/IESProfiles.sptasset",
 	"Camera": {
 		"Location": [

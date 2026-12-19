@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "MinValidation", "Lights", "RayTracing", "AntiAliasing"],
 	"Scene": "RenderTests/Scenes/StochasticDIEmissive.sptasset",
 	"Camera": {
 		"Location": [

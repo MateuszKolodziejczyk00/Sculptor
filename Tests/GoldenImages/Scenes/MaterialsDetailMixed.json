@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "Materials"],
 	"Scene": "RenderTests/Scenes/MaterialsDetailMixed.sptasset",
 	"Camera": {
 		"Location": [

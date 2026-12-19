@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "PostProcess"],
 	"Scene": "RenderTests/Scenes/DepthOfField.sptasset",
 	"Camera": {
 		"Location": [

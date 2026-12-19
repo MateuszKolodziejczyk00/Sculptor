@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "MinValidation", "Shadows", "GI", "RayTracing", "Atmosphere"],
 	"Scene": "RenderTests/Scenes/DDGI.sptasset",
 	"Camera": {
 		"Location": [

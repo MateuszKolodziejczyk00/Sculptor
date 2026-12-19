@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "Geometry", "Shadows", "RayTracing"],
 	"Scene": "RenderTests/Scenes/SunShadows.sptasset",
 	"Camera": {
 		"Location": [

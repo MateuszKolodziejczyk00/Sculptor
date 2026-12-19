@@ -1,6 +1,6 @@
 {
 	"Type": "Scene",
-	"Tags": ["Validation"],
+	"Tags": ["Validation", "MinValidation", "Decals"],
 	"Scene": "RenderTests/Scenes/Decals.sptasset",
 	"Camera": {
 		"Location": [
