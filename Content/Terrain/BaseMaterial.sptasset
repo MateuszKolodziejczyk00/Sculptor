@@ -22,7 +22,8 @@
                 0.0
             ],
             "EmissiveTexPath": "",
-            "MaxDepthCm": 4.0,
+            "DepthTexPath": "Source/Depth.png",
+            "MaxDepthCm": 2.0,
             "MetallicFactor": 0.0,
             "MetallicRoughnessTexPath": "",
             "RoughnessTexPath": "Source/Roughness.png",

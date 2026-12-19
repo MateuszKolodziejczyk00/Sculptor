@@ -46,7 +46,11 @@ TerrainMaterialEvaluationOutput EvaluateTerrainMaterial(in MaterialUnifiedData m
 			output.material.geometryNormal += materialEvalOutput.geometryNormal * weight;
 
 			MaterialDepthData materialDepthData = materialData.depthData;
-			output.pomDepth += sampler.Sample(materialDepthData.depthTexture, BindlessSamplers::LinearRepeat(), evalParams.uv) * weight;
+			if (materialDepthData.depthTexture.IsValid())
+			{
+				const float depth = sampler.Sample(materialDepthData.depthTexture, BindlessSamplers::LinearRepeat(), evalParams.uv);
+				output.pomDepth += depth * materialDepthData.maxDepthMeters * (100.f / POM_MAX_DEPTH_OFFSET_CM) * weight;
+			}
 
 			MaterialDisplacementData materialDisplacementData = materialData.displacementData;
 			if (materialDisplacementData.displacementTexture.IsValid())
