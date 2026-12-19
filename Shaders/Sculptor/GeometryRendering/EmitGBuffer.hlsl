@@ -257,7 +257,7 @@ MaterialEvaluationParameters CreateMaterialEvalParams(in InterpolatedVertexData 
 float ApplyParallax(inout float2 uv, in MaterialDepthData materialDepthData, in SamplerState sampler, in float3 toView, in float2 uvScale, in float minSteps = 10.f, in float maxSteps = 32.f)
 {
 	const float texLevel = 0.f;
-	const float heightScale = materialDepthData.maxDepthCm;
+	const float heightScale = materialDepthData.maxDepthMeters;
 
 	float layersNum = lerp(maxSteps, minSteps, abs(toView.z)); 
 	float layerDepth = 1.f / layersNum;
@@ -298,6 +298,14 @@ float ApplyParallax(inout MaterialEvaluationParameters evalParams, in MaterialDe
 }
 
 
+float3 ClampNormalToViewHemisphere(in float3 normal, in float3 toView)
+{
+	const float minNoV = 0.01f;
+	const float missingNoV = max(minNoV - dot(normal, toView), 0.f);
+	return normalize(normal + toView * missingNoV);
+}
+
+
 struct FS_Output
 {
 	float4 gBuffer0  : SV_TARGET0;
@@ -334,6 +342,8 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 
 		const PermutationMaterialData materialData = LoadMaterialData(visibleMeshlet.materialDataHandle);
 
+		const float3 toViewWS = normalize(VIEW->sceneView.viewLocation - vertexData.worldLocation);
+
 #if PASS_ENABLE_POM
 		float pomDepth = 0.f;
 #if MATERIAL_ENABLE_POM
@@ -341,7 +351,6 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 		if (PermutationMaterial::TryGetDepthData(materialData, OUT materialDepthData) && materialDepthData.depthTexture.IsValid())
 		{
 			const float3x3 tbn = float3x3(vertexData.tangent, -vertexData.bitangent, vertexData.normal);
-			const float3 toViewWS = normalize(VIEW->sceneView.viewLocation - vertexData.worldLocation);
 			const float3 toViewTS = normalize(mul(tbn, toViewWS));
 			pomDepth = ApplyParallax(materialEvalParams, materialDepthData, BindlessSamplers::MaterialAniso(), toViewTS, vertexData.uvScale);
 			pomDepth *=  100.f / POM_MAX_DEPTH_OFFSET_CM;
@@ -370,7 +379,7 @@ FS_Output EmitGBuffer_FS(in OutputVertex vertexInput)
 		GBufferData gBufferData;
 		gBufferData.baseColor          = evaluatedMaterial.baseColor;
 		gBufferData.metallic           = evaluatedMaterial.metallic;
-		gBufferData.normal             = evaluatedMaterial.shadingNormal;
+		gBufferData.normal             = ClampNormalToViewHemisphere(evaluatedMaterial.shadingNormal, toViewWS);
 		gBufferData.tangent            = vertexData.tangent;
 		gBufferData.bitangent          = vertexData.bitangent;
 		gBufferData.roughness          = evaluatedMaterial.roughness;
@@ -420,6 +429,8 @@ FS_Output EmitTerrainGBuffer_FS(in OutputVertex vertexInput)
 
 	const PermutationMaterialData materialData = (PermutationMaterialData)0; // Terrain material data is not used, we sample terrain materials directly in EvaluateTerrainMaterial
 
+	const float3 toViewWS = normalize(VIEW->sceneView.viewLocation - locationWS);
+
 #if PASS_ENABLE_POM
 	float pomDepth = 0.f;
 #if defined(TERRAIN_MATERIAL) && MATERIAL_ENABLE_POM
@@ -427,7 +438,6 @@ FS_Output EmitTerrainGBuffer_FS(in OutputVertex vertexInput)
 	if (terrainPOM.matDepth.depthTexture.IsValid())
 	{
 		const float3x3 tbn = float3x3(terrainTangent, -terrainBitangent, terrainNormal);
-		const float3 toViewWS = normalize(VIEW->sceneView.viewLocation - locationWS);
 		const float3 toViewTS = normalize(mul(tbn, toViewWS));
 
 		pomDepth = ApplyParallax(terrainPOM.uv, terrainPOM.matDepth, BindlessSamplers::LinearRepeat(), toViewTS, terrainPOM.uvScale);
@@ -446,7 +456,7 @@ FS_Output EmitTerrainGBuffer_FS(in OutputVertex vertexInput)
 	GBufferData gBufferData;
 	gBufferData.baseColor = evaluatedMaterial.baseColor;
 	gBufferData.metallic  = evaluatedMaterial.metallic;
-	gBufferData.normal    = evaluatedMaterial.shadingNormal;
+	gBufferData.normal    = ClampNormalToViewHemisphere(evaluatedMaterial.shadingNormal, toViewWS);
 	gBufferData.tangent   = terrainTangent;
 	gBufferData.bitangent = terrainBitangent;
 	gBufferData.roughness = evaluatedMaterial.roughness;

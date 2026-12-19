@@ -12,7 +12,8 @@ namespace spt::as
 
 struct PBRMaterialDefinition
 {
-	static constexpr Real32 s_defultMaxDepthCm = 0.04f;
+	static constexpr Real32 s_defultMaxDepthCm = 4.f;
+	static constexpr Real32 s_maxDepthLimitCm  = 6.f; // Must match POM_MAX_DEPTH_OFFSET_CM in SculptorShader.hlsli
 
 	lib::Path baseColorTexPath;
 	lib::Path metallicRoughnessTexPath;

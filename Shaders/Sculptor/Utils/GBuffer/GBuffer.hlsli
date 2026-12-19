@@ -90,16 +90,17 @@ GBufferOutput EncodeGBuffer(in GBufferData data)
 
 	uint flags = 0;
 
-	float3 bitangent = data.bitangent;
-	const bool invertBitangent = dot(bitangent, cross(data.normal, data.tangent)) < 0.0f;
-	const float handedness = invertBitangent ? -1.0f : 1.0f;
+	// Normal mapped normal is not perpendicular to the mesh tangent. Quaternion can store only perpendicular axes, so it would decode to a different normal
+	const float3 tangent   = normalize(data.tangent - data.normal * dot(data.tangent, data.normal));
+	const float3 bitangent = cross(data.normal, tangent);
+
+	const bool invertBitangent = dot(data.bitangent, bitangent) < 0.0f;
 	if(invertBitangent)
 	{
 		flags |= GBUFFER_FLAG_TANGENT_FRAME_INVERSE_HANDEDNESS;
 	}
-	bitangent *= handedness;
 
-	const Quaternion tangentFrame = QuatFrom3x3(float3x3(data.tangent, bitangent, data.normal));
+	const Quaternion tangentFrame = QuatFrom3x3(float3x3(tangent, bitangent, data.normal));
 	const float4 packedTangentFrame = PackQuaternion(tangentFrame);
 
 	output.gBuffer0 = float4(data.baseColor, data.metallic);

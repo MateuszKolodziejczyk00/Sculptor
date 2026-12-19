@@ -57,7 +57,7 @@ struct DefaultPBRMaterial : IMaterial
 		const float3 geometryNormal = normalize(evalParams.normal);
 		if(evalParams.hasTangent && materialData.normalsTexture.IsValid())
 		{
-			const float2 textureNormal = sampler.SPT_MATERIAL_SAMPLE(materialData.normalsTexture, SPT_SAMPLER_ANISO_IF_NOT_EXPLICIT_LEVEL, evalParams.uv);
+			const float2 textureNormal = sampler.SPT_MATERIAL_SAMPLE_NORMAL(materialData.normalsTexture, SPT_SAMPLER_ANISO_IF_NOT_EXPLICIT_LEVEL, evalParams.uv);
 
 			const float3 tangentNormal = UnpackTangentNormalFromXY(textureNormal);
 			const float3x3 TBN = transpose(float3x3(normalize(evalParams.tangent), normalize(evalParams.bitangent), geometryNormal));

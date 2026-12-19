@@ -39,7 +39,7 @@ lib::SharedPtr<rdr::TextureView> TryLoadTexture(const lib::Path& path)
 BEGIN_SHADER_STRUCT(GenerateDepthMapFromNormalsConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,         alpha)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>, normals)
-	SHADER_STRUCT_FIELD(Real32,                            maxDepthCm)
+	SHADER_STRUCT_FIELD(Real32,                            maxDepthMeters)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<Real32>,         rwDepth)
 END_SHADER_STRUCT();
 
@@ -58,10 +58,10 @@ rg::RGTextureViewHandle GenerateHeightMapFromNormals(rg::RenderGraphBuilder& gra
 	const rg::RGTextureViewHandle depth = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Depth Map"), rg::TextureDef(resolution, rhi::EFragmentFormat::R8_UN_Float).SetMipLevelsNum(mipLevelsNum));
 
 	GenerateDepthMapFromNormalsConstants constants;
-	constants.normals    = normals;
-	constants.alpha      = alpha;
-	constants.maxDepthCm = maxDepthCm;
-	constants.rwDepth    = depth;
+	constants.normals        = normals;
+	constants.alpha          = alpha;
+	constants.maxDepthMeters = maxDepthCm * 0.01f;
+	constants.rwDepth        = depth;
 
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Generate Depth Map From Normals"),
 						  GenerateDepthMapFromNormalsPSO::pso,
@@ -76,7 +76,7 @@ BEGIN_SHADER_STRUCT(GenerateOcclusionMapConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,            alpha)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2DRef<Real32>,         depth)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2DRef<math::Vector4f>, normals)
-	SHADER_STRUCT_FIELD(Real32,                               maxDepthCm)
+	SHADER_STRUCT_FIELD(Real32,                               maxDepthMeters)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture2DRef<Real32>,         rwOcclusion)
 END_SHADER_STRUCT();
 
@@ -95,11 +95,11 @@ rg::RGTextureViewHandle GenerateOcclusionMap(rg::RenderGraphBuilder& graphBuilde
 	const rg::RGTextureViewHandle occlusion = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Occlusion Map"), rg::TextureDef(resolution, rhi::EFragmentFormat::R8_UN_Float).SetMipLevelsNum(mipLevelsNum));
 
 	GenerateOcclusionMapConstants constants;
-	constants.alpha       = alpha;
-	constants.depth       = depth;
-	constants.normals     = normals;
-	constants.maxDepthCm  = maxDepthCm;
-	constants.rwOcclusion = occlusion;
+	constants.alpha          = alpha;
+	constants.depth          = depth;
+	constants.normals        = normals;
+	constants.maxDepthMeters = maxDepthCm * 0.01f;
+	constants.rwOcclusion    = occlusion;
 
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Generate Occlusion Map"),
 						  GenerateOcclusionMapPSO::pso,

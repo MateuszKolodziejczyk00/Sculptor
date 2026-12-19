@@ -29,6 +29,11 @@ struct TerrainDetilingSampler : IMaterialSampler
 	float2 ddyc;
 	float2 ddyd;
 
+	float2 mirrora;
+	float2 mirrorb;
+	float2 mirrorc;
+	float2 mirrord;
+
 	static float4 Hash4(float2 p)
 	{
 		return frac(sin(float4(1.0 + dot(p, float2(37.0, 17.0)),
@@ -75,6 +80,11 @@ struct TerrainDetilingSampler : IMaterialSampler
 		sampler.ddyc = dy * ofc.zw;
 		sampler.ddyd = dy * ofd.zw;
 
+		sampler.mirrora = ofa.zw;
+		sampler.mirrorb = ofb.zw;
+		sampler.mirrorc = ofc.zw;
+		sampler.mirrord = ofd.zw;
+
 		return sampler;
 	}
 
@@ -89,6 +99,19 @@ struct TerrainDetilingSampler : IMaterialSampler
 
 		return T.Lerp(T.Lerp(sampleA, sampleB, b.x), 
 					  T.Lerp(sampleC, sampleD, b.x), b.y);
+	}
+
+	override float2 SampleNormal(in SRVTexture2D<float2> texture, SamplerState sampler, in float2 uv)
+	{
+		const float2 b = smoothstep(0.25f, 0.75f, frac(uv));
+
+		const float2 sampleA = (texture.Sample(sampler, uva) - 0.5f) * mirrora;
+		const float2 sampleB = (texture.Sample(sampler, uvb) - 0.5f) * mirrorb;
+		const float2 sampleC = (texture.Sample(sampler, uvc) - 0.5f) * mirrorc;
+		const float2 sampleD = (texture.Sample(sampler, uvd) - 0.5f) * mirrord;
+
+		return lerp(lerp(sampleA, sampleB, b.x),
+					lerp(sampleC, sampleD, b.x), b.y) + 0.5f;
 	}
 
 	T SampleLevel<T : ITexelElement & IWeightable>(in SRVTexture2D<T> texture, SamplerState sampler, in float2 uv, in float level)

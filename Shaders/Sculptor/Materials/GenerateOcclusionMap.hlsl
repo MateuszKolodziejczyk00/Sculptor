@@ -41,7 +41,7 @@ float FindHorizonCos(in float2 startCoords, in float2 dir, in float centerHeight
 
 		const float sampleHeight = 1.f - PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->depth.SampleLevel(BindlessSamplers::LinearClampEdge(), (float2(sampleCoords) + 0.5f) * rcpResolution, 0);
 
-		const float3 delta = float3((sampleCoords - startCoords) * POM_PIXEL_FOOTPRINT, (sampleHeight - centerHeight) * PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthCm);
+		const float3 delta = float3((sampleCoords - startCoords) * POM_PIXEL_FOOTPRINT, (sampleHeight - centerHeight) * PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthMeters);
 
 		const float horizonCos = normalize(delta).z;
 		h0Cos = max(h0Cos, horizonCos);
@@ -94,7 +94,7 @@ float EvaluateStochasticAO(in int2 coords, in uint2 resolution, in float2 rcpRes
 
 	RngState rng = RngState::Create(coords, 2137u);
 
-	const float centerHeight = 1.f - PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->depth.Load(coords) * PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthCm;
+	const float centerHeight = 1.f - PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->depth.Load(coords) * PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthMeters;
 	const float3 origin = float3((coords + 0.5f) * POM_PIXEL_FOOTPRINT, centerHeight);
 
 	float visSum = 0.f;
@@ -109,7 +109,7 @@ float EvaluateStochasticAO(in int2 coords, in uint2 resolution, in float2 rcpRes
 		for (float t = POM_PIXEL_FOOTPRINT; t < rayLenght; t += POM_PIXEL_FOOTPRINT)
 		{
 			const float3 tracePos = origin + t * rayDirection;
-			if (tracePos.z >= PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthCm)
+			if (tracePos.z >= PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthMeters)
 			{
 				break;
 			}
@@ -120,7 +120,7 @@ float EvaluateStochasticAO(in int2 coords, in uint2 resolution, in float2 rcpRes
 				break;
 			}
 
-			const float sampleHeight = 1.f - PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->depth.SampleLevel(BindlessSamplers::LinearClampEdge(), uv, 0) * PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthCm;
+			const float sampleHeight = 1.f - PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->depth.SampleLevel(BindlessSamplers::LinearClampEdge(), uv, 0) * PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->maxDepthMeters;
 
 			const float bias = 0.01f;
 			if (tracePos.z + bias < sampleHeight)
@@ -154,6 +154,8 @@ void GenerateCS(CS_INPUT input)
 	float3 normal = PARAMS_GENERATE_OCCLUSION_MAP_CONSTANTS->normals.Load(coords).xyz;
 	normal.xy = normal.xy * 2.f - 1.f;
 	normal = normalize(normal);
+	// OpenGL green points to -V, rays walk in image space (+y = +V)
+	normal.y = -normal.y;
 
 #if QUALITY == 0
 	const float occlusion = EvaluateGTAO(coords, resolution, rcpResolution, normal);

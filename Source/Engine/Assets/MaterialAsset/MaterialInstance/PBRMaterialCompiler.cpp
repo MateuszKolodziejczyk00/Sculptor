@@ -94,6 +94,9 @@ static lib::DynamicArray<Byte> CompilePBRMaterialImpl(const AssetInstance& asset
 {
 	SPT_PROFILER_FUNCTION();
 
+	SPT_CHECK_MSG(compilationInput.maxDepthCm > 0.f && compilationInput.maxDepthCm <= PBRMaterialDefinition::s_maxDepthLimitCm,
+				  "MaxDepthCm must be in range (0, {}]. Material: {}", PBRMaterialDefinition::s_maxDepthLimitCm, asset.GetName().GetData());
+
 	PBRMaterialDataHeader headerData;
 	headerData.baseColorFactor      = compilationInput.baseColorFactor;
 	headerData.metallicFactor       = compilationInput.metallicFactor;

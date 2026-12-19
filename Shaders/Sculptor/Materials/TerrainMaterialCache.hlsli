@@ -135,8 +135,8 @@ TerrainPOMData GetTerrainPOMDepthData(MaterialEvaluationParameters evalParams)
 		{
 			const float2 uv = evalParams.worldLocation.xy * matCacheLOD.rcpRange;
 
-			output.matDepth.maxDepthCm   = 0.06f;
-			output.matDepth.depthTexture = matCacheLOD.pomDepth;
+			output.matDepth.maxDepthMeters = POM_MAX_DEPTH_OFFSET_CM * 0.01f;
+			output.matDepth.depthTexture   = matCacheLOD.pomDepth;
 			output.uv      = uv;
 			output.uvScale = matCacheLOD.rcpRange;
 

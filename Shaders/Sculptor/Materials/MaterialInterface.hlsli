@@ -9,6 +9,11 @@ interface IMaterialSampler
 	T Sample<T : ITexelElement & IWeightable>(in SRVTexture2D<T> texture, SamplerState sampler, in float2 uv);
 	T SampleLevel<T : ITexelElement & IWeightable>(in SRVTexture2D<T> texture, SamplerState sampler, in float2 uv, in float level);
 	T SampleGrad<T : ITexelElement & IWeightable>(in SRVTexture2D<T> texture, SamplerState sampler, in float2 uv, in float2 ddx, in float2 ddy);
+
+	float2 SampleNormal(in SRVTexture2D<float2> texture, SamplerState sampler, in float2 uv)
+	{
+		return Sample(texture, sampler, uv);
+	}
 };
 
 
@@ -74,16 +79,19 @@ interface IMaterial
 #if defined(SPT_MATERIAL_SAMPLE_EXPLICIT_LEVEL)
 
 #define SPT_MATERIAL_SAMPLE(texture, sampler, uv) SampleLevel(texture, sampler, uv, SPT_MATERIAL_SAMPLE_EXPLICIT_LEVEL)
+#define SPT_MATERIAL_SAMPLE_NORMAL(texture, sampler, uv) SPT_MATERIAL_SAMPLE(texture, sampler, uv)
 #define SPT_MATERIAL_SAMPLE_LEVEL(texture, sampler, uv, level) SampleLevel(texture, sampler, uv, level)
 
 #elif defined(SPT_MATERIAL_SAMPLE_CUSTOM_DERIVATIVES)
 
 #define SPT_MATERIAL_SAMPLE(texture, sampler, coord) SampleGrad(texture, sampler, coord.uv, coord.duv_dx, coord.duv_dy)
+#define SPT_MATERIAL_SAMPLE_NORMAL(texture, sampler, coord) SPT_MATERIAL_SAMPLE(texture, sampler, coord)
 #define SPT_MATERIAL_SAMPLE_LEVEL(texture, sampler, coord, level) SampleLevel(texture, sampler, coord.uv, level)
 
 #else
 
 #define SPT_MATERIAL_SAMPLE(texture, sampler, uv) Sample(texture, sampler, uv)
+#define SPT_MATERIAL_SAMPLE_NORMAL(texture, sampler, uv) SampleNormal(texture, sampler, uv)
 #define SPT_MATERIAL_SAMPLE_LEVEL(texture, sampler, uv, level) SampleLevel(texture, sampler, uv, level)
 
 #endif

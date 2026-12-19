@@ -80,8 +80,8 @@ void PBRMaterialInstance::Load(const AssetInstance& asset, lib::MTHandle<DDCLoad
 	m_materialData.emissiveData.emissiveFactor  = materialDataHeader.emissionFactor;
 	m_materialData.emissiveData.emissiveTexture = CreateMaterialTexture(RENDERER_RESOURCE_NAME_FORMATTED("{} ({})", asset.GetName().GetData(), "Emissive"), materialDataHeader.emissiveTexture, loadedBlob);
 
-	m_materialData.depthData.maxDepthCm   = materialDataHeader.maxDepthCm;
-	m_materialData.depthData.depthTexture = CreateMaterialTexture(RENDERER_RESOURCE_NAME_FORMATTED("{} ({})", asset.GetName().GetData(), "Depth"), materialDataHeader.depthTexture, loadedBlob);
+	m_materialData.depthData.maxDepthMeters = materialDataHeader.maxDepthCm * 0.01f;
+	m_materialData.depthData.depthTexture   = CreateMaterialTexture(RENDERER_RESOURCE_NAME_FORMATTED("{} ({})", asset.GetName().GetData(), "Depth"), materialDataHeader.depthTexture, loadedBlob);
 
 	m_materialData.clearCoatWeight    = materialDataHeader.clearCoatWeight;
 	m_materialData.clearCoatRoughness = materialDataHeader.clearCoatRoughness;

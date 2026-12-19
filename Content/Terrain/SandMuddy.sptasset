@@ -22,7 +22,7 @@
                 0.0
             ],
             "EmissiveTexPath": "",
-            "MaxDepthCm": 0.03999999910593033,
+            "MaxDepthCm": 4.0,
             "MetallicFactor": 0.0,
             "MetallicRoughnessTexPath": "",
             "RoughnessTexPath": "Source/Sand_Muddy_roughness.png",

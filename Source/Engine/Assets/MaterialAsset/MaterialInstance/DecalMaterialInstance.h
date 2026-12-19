@@ -56,7 +56,7 @@ struct DecalMaterialDefinition
 	Real32 metallicFactor          = 0.f;
 	Real32 roughnessFactor         = 1.f;
 
-	Real32 maxDepthCm = 0.04f;
+	Real32 maxDepthCm = 4.f;
 
 	Real32 clearCoatWeight       = 0.f;
 	Real32 clearCoatRoughness    = 0.f;

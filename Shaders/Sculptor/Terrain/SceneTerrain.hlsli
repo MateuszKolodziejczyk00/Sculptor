@@ -151,7 +151,7 @@ extension TerrainSceneData
 	float3 GetBitangent(float2 locationXY)
 	{
 		const float dHeightDY = GetHeightDerivatives(locationXY).y;
-		return normalize(float3(0.f, 1.f, dHeightDY));
+		return normalize(float3(0.f, -1.f, -dHeightDY));
 	}
 
 	void EvaluateFarLODMaterial(float2 locationXY, out float3 baseColor, out float roughness, out float metallic, out float occlusion)
