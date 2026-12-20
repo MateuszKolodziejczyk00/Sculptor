@@ -1,8 +1,9 @@
 #include "SculptorShader.hlsli"
 
-[[shader_params(GenerateDepthMapFromNormalsConstants, PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS)]]
+[[shader_params(GenerateDepthMapFromNormalsConstants, CONSTS)]]
 
 #define POM_PIXEL_FOOTPRINT 0.01f
+#define POM_MAX_RAY_LENGTH 64.f
 
 
 struct CS_INPUT
@@ -16,7 +17,7 @@ void GenerateCS(CS_INPUT input)
 {
 	const int2 coords = input.globalID.xy;
 
-	const uint2 resolution = PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS->rwDepth.GetResolution();
+	const uint2 resolution = CONSTS->rwDepth.GetResolution();
 	if (any(coords >= resolution))
 	{
 		return;
@@ -27,7 +28,8 @@ void GenerateCS(CS_INPUT input)
 	const float raysNum = 64.f;
 	const float angleStep = 2.f * PI / raysNum;
 
-	const float rayLength = max(resolution.x, resolution.y) / 2.f;
+	// Surface is at the mean height along the rays, so short rays keep flat areas and wide shapes at depth 0
+	const float rayLength = min(max(resolution.x, resolution.y) / 2.f, POM_MAX_RAY_LENGTH);
 
 	float heightSum = 0.f;
 	float samplesNum = 0.f;
@@ -41,24 +43,21 @@ void GenerateCS(CS_INPUT input)
 
 		for (float t = 1.f; t < rayLength; t += 1.f)
 		{
-			const float2 sampleCoords = coords + dir * t;
+			// Textures tile, so rays continue on the other side
+			const float2 unwrappedCoords = coords + dir * t;
+			const float2 sampleCoords    = unwrappedCoords - floor(unwrappedCoords * rcpResolution) * resolution;
 
-			if (any(sampleCoords < 0) || any(sampleCoords >= resolution))
-			{
-				break;
-			}
-
-			if (PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS->alpha.IsValid())
+			if (CONSTS->alpha.IsValid())
 			{
 				const float2 sampleUV = (float2(sampleCoords) + 0.5f) * rcpResolution;
-				const float alpha = PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS->alpha.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0);
+				const float alpha = CONSTS->alpha.SampleLevel(BindlessSamplers::LinearClampEdge(), sampleUV, 0);
 				if (alpha < 0.5f)
 				{
 					break;
 				}
 			}
 
-			float3 normal = PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS->normals.Load(int2(sampleCoords)).xyz;
+			float3 normal = CONSTS->normals.Load(min(int2(sampleCoords), int2(resolution) - 1)).xyz;
 			normal.xy = normal.xy * 2.f - 1.f;
 			normal = normalize(normal);
 
@@ -72,12 +71,12 @@ void GenerateCS(CS_INPUT input)
 		}
 	}
 
-	const float strength = 0.2f;
+	const float strength = 0.6f;
 
 	float finalDepth = -(heightSum / samplesNum);
-	finalDepth /= PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS->maxDepthMeters;
+	finalDepth /= CONSTS->maxDepthMeters;
 	finalDepth *= strength;
 	finalDepth = saturate(finalDepth + 1.f);
 
-	PARAMS_GENERATE_DEPTH_MAP_FROM_NORMALS_CONSTANTS->rwDepth.Store(coords, 1.f - finalDepth);
+	CONSTS->rwDepth.Store(coords, 1.f - finalDepth);
 }
