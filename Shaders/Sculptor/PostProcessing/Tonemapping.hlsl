@@ -217,7 +217,7 @@ void TonemappingCS(CS_INPUT input)
 
 	if(CONSTS->enableColorDithering)
 	{
-		color += Random(coords) * rcp(255.f);
+		color += (Random(coords) - 0.5f) * rcp(255.f);
 	}
 
 	CONSTS->rwLDRTexture.Store(coords, float4(color, 1.f));
