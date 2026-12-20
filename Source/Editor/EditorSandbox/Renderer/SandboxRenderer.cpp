@@ -81,7 +81,6 @@ Int32 GetPressedCameraConfigSlot()
 SandboxRenderer::SandboxRenderer()
 	: m_fovDegrees(90.f)
 	, m_nearPlane(0.1f)
-	, m_farPlane(1000.f)
 	, m_cameraSpeed(5.f)
 	, m_world(lib::MakeShared<gf::World>())
 	, m_captureSourceContext(lib::MakeShared<rg::capture::RGCaptureSourceContext>())
@@ -500,16 +499,6 @@ Real32 SandboxRenderer::GetNearPlane()
 	return m_nearPlane;
 }
 
-void SandboxRenderer::SetFarPlane(Real32 farPlane)
-{
-	m_farPlane = farPlane;
-}
-
-Real32 SandboxRenderer::GetFarPlane()
-{
-	return m_farPlane;
-}
-
 void SandboxRenderer::SetCameraSpeed(Real32 speed)
 {
 	m_cameraSpeed = speed;
@@ -563,7 +552,7 @@ void SandboxRenderer::InitializeRenderScene()
 		m_renderView = sceneRendererAPI->CreateRenderView(viewDef);
 		m_renderView->SetLocation(math::Vector3f(0.f, 0.f, 1.f));
 		m_renderView->SetOutputRes(math::Vector2u(1920, 1080));
-		m_renderView->SetPerspectiveProjection(math::Utils::DegreesToRadians(m_fovDegrees), 1920.f / 1080.f, m_nearPlane, m_farPlane);
+		m_renderView->SetPerspectiveProjection(math::Utils::DegreesToRadians(m_fovDegrees), 1920.f / 1080.f, m_nearPlane);
 		LoadCameraConfig(1u);
 	}
 
@@ -607,7 +596,7 @@ void SandboxRenderer::PrepareRenderView(math::Vector2u outputResolution)
 	const Real32 renderingFovRadians = math::Utils::DegreesToRadians(renderingFov);
 	const Real32 reneringAspect = static_cast<Real32>(outputResolution.x()) / static_cast<Real32>(outputResolution.y());
 
-	m_renderView->SetPerspectiveProjection(renderingFovRadians, reneringAspect, m_nearPlane, m_farPlane);
+	m_renderView->SetPerspectiveProjection(renderingFovRadians, reneringAspect, m_nearPlane);
 }
 
 } // spt::ed

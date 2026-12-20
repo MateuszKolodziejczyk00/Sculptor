@@ -65,14 +65,14 @@ MultiScatteringResult ComputeMultiScatteringValues(in float3 location, in float3
 			float3 scatteringLuminanceFactor = 0.f;
 			float3 transmittance = 1.f;
 
-			float currentT = 0.f;
+			float stepBeginT = 0.f;
 			for (float k = 0.f; k < multiScatteringSteps; k += 1.f)
 			{
-				const float newT = (k + 0.3f) * rcpMultiScatteringSteps * rayDist;
-				const float dt = newT - currentT;
-				currentT = newT;
+				const float stepEndT = ComputeAtmosphereRaymarchDistance(k + 1.f, rcpMultiScatteringSteps, rayDist);
+				const float dt = stepEndT - stepBeginT;
 
-				const float3 sampleLocation = ray.origin + ray.direction * newT;
+				const float sampleT = lerp(stepBeginT, stepEndT, 0.5f);
+				const float3 sampleLocation = ray.origin + ray.direction * sampleT;
 
 				const ScatteringValues scatteringValues = ComputeScatteringValues(*PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams, sampleLocation);
 
@@ -92,6 +92,8 @@ MultiScatteringResult ComputeMultiScatteringValues(in float3 location, in float3
 
 				luminance += scatteringIntegral * transmittance;
 				transmittance *= sampleTransmittance;
+
+				stepBeginT = stepEndT;
 			}
 
 			if(groundDist > 0.f)
@@ -129,7 +131,7 @@ void RenderMultiScatteringLUTCS(CS_INPUT input)
 		const float cosSunTheta = uv.x * 2.f - 1.f;
 		const float sunTheta = acos(cosSunTheta);
 		
-		const float heightMM = lerp(PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams->groundRadiusMM, PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams->atmosphereRadiusMM, uv.y);
+		const float heightMM = ComputeAtmosphereLUTsHeight(*PARAMS_RENDER_MULTI_SCATTERING_LUT->atmosphereParams, uv.y);
 
 		const float3 location = float3(0.f, 0.f, heightMM);
 

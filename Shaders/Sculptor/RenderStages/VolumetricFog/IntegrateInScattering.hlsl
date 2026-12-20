@@ -25,6 +25,9 @@ void IntegrateInScatteringCS(CS_INPUT input)
 	{
 		const float2 uv = (input.globalID.xy + 0.5f) * FOG_CONSTS->fogGridInvRes.xy;
 
+		const float3 viewDir = ComputeViewRayDirectionWSNoJitter(VIEW->sceneView, uv);
+		const float rayLengthPerDepth = rcp(dot(viewDir, VIEW->sceneView.viewForward));
+
 		float currentZ = 0.f;
 
 		float3 integratedScattering = 0.f;
@@ -44,11 +47,15 @@ void IntegrateInScatteringCS(CS_INPUT input)
 			const float3 inScattering = inScatteringExtinction.rgb;
 			const float extinction = inScatteringExtinction.a;
 
-			const float clampedExtinction = max(extinction, 0.0001f);
+			const float sliceLength = (nextZ - currentZ) * rayLengthPerDepth;
+			const float opticalDepth = extinction * sliceLength;
 
-			const float transmittance = exp(-clampedExtinction * (nextZ - currentZ));
+			const float transmittance = exp(-opticalDepth);
 
-			const float3 scattering = (inScattering * (1.f - transmittance)) / clampedExtinction;
+			// L - slice length, S - in-scattering
+			// Light scattered in the slice, dimmed by the fog in front of it: integral of S * exp(-extinction * x) over [0, L] = S * (1 - transmittance) / extinction
+			// For small optical depth this converges to S * L. Used there, because (1 - transmittance) loses float precision and it's 0 / 0 without  fog
+			const float3 scattering = opticalDepth > 0.001f ? (inScattering * (1.f - transmittance)) / extinction : inScattering * sliceLength;
 
 			integratedScattering += scattering * integratedTransmittance;
 			integratedTransmittance *= max(transmittance, 0.f);

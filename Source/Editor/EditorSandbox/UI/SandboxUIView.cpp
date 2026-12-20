@@ -143,6 +143,7 @@ void SandboxUIView::DrawUI()
 		ImGui::Text("Prefab Instances: %u", world.prefabs.instances.GetNum());
 		ImGui::Text("Mesh Entities: %u", world.meshes.entities.GetNum());
 		ImGui::Text("Light Entities: %u", world.lights.entities.GetNum());
+		ImGui::Text("Decal Entities: %u", world.decals.entities.GetNum());
 	}
 
 	ImGui::Separator();
@@ -241,12 +242,6 @@ void SandboxUIView::DrawRendererSettings()
 	if (ImGui::SliderFloat("Near Plane", &nearPlane, 0.01f, 10.f))
 	{
 		m_renderer.SetNearPlane(nearPlane);
-	}
-
-	Real32 farPlane = m_renderer.GetFarPlane();
-	if (ImGui::SliderFloat("Far Plane", &farPlane, 5.f, 10000.f))
-	{
-		m_renderer.SetFarPlane(farPlane);
 	}
 
 	ui::UIContext uiContext = scui::ApplicationUI::GetCurrentContext().GetUIContext();

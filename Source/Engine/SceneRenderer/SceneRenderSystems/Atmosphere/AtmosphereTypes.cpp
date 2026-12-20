@@ -76,22 +76,26 @@ math::Vector3f ComputeTransmittance(const AtmosphereParams& atmosphere, math::Ve
 
 	const Real32 rcpStepsNum = 1.f / stepsNum;
 
-	Real32 t = 0.f;
+	Real32 stepBeginT = 0.f;
 	math::Vector3f transmittance = math::Vector3f::Constant(1.f);
 
 	for (Real32 i = 0; i < stepsNum; i += 1.f)
 	{
-		const Real32 newT = (i + 0.3f) * rcpStepsNum * *atmosphereIntersection;
-		const Real32 dt = newT - t;
-		t = newT;
+		// Steps grow with distance, as in ComputeAtmosphereRaymarchDistance in Atmosphere.hlsli
+		const Real32 stepEndFraction = (i + 1.f) * rcpStepsNum;
+		const Real32 stepEndT = stepEndFraction * stepEndFraction * *atmosphereIntersection;
+		const Real32 dt = stepEndT - stepBeginT;
 
-		const math::Vector3f currentLocation = rayToSun.origin + rayToSun.direction * t;
+		const Real32 sampleT = std::lerp(stepBeginT, stepEndT, 0.5f);
+		const math::Vector3f sampleLocation = rayToSun.origin + rayToSun.direction * sampleT;
 
-		const ScatteringValues scatteringValues = ComputeScatteringValues(atmosphere, currentLocation);
+		const ScatteringValues scatteringValues = ComputeScatteringValues(atmosphere, sampleLocation);
 
 		transmittance.x() *= std::expf(-dt * scatteringValues.extinction.x());
 		transmittance.y() *= std::expf(-dt * scatteringValues.extinction.y());
 		transmittance.z() *= std::expf(-dt * scatteringValues.extinction.z());
+
+		stepBeginT = stepEndT;
 	}
 
 	return transmittance;

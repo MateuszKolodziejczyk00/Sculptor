@@ -134,6 +134,23 @@ struct DDGISettings
 
 
 [Gen=ShaderStructGen]
+struct AtmosphereSettings
+{
+	// 1 is very clean air (visibility ~159 km at sea level)
+	[min=0, max=50]
+	Real32 mieDensity = 1.f;
+
+	// Applied on top of mieDensity. Lower values make haze whiter
+	[min=0, max=10]
+	Real32 mieAbsorptionScale = 1.f;
+
+	// Artistic, doesn't affect sky
+	[min=0, max=10]
+	Real32 aerialPerspectiveDistanceScale = 1.f;
+};
+
+
+[Gen=ShaderStructGen]
 struct RenderSceneSettings
 {
 	HeightFogSettings        fog;
@@ -143,6 +160,7 @@ struct RenderSceneSettings
 	WorldShadowCacheSettings wsc;
 	TerrainSettings          terrain;
 	DDGISettings             ddgi;
+	AtmosphereSettings       atmosphere;
 };
 
 } // spt::rsc

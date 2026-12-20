@@ -632,10 +632,11 @@ void LightsRenderSystem::UpdateGPUSceneData(const SceneUpdateContext& context, R
 	lightsData.directionalLightsNum           = atmosphereSystem.GetAtmosphereParams().directionalLightsNum;
 	lightsData.localLights                    = m_sceneLocalLightsBuffer->GetFullView();
 	lightsData.directionalLights              = atmosphereContext.directionalLightsBuffer->GetFullView();
-	lightsData.hasValidCloudsTransmittanceMap = atmosphereSystem.AreVolumetricCloudsEnabled();
 
-	if (lightsData.hasValidCloudsTransmittanceMap)
+	if (atmosphereSystem.AreVolumetricCloudsEnabled())
 	{
+		lightsData.cloudsAtmosphereCenterZ     = atmosphereSystem.GetCloudscapeConstants().cloudsAtmosphereCenterZ;
+		lightsData.cloudsAtmosphereOuterRadius = atmosphereSystem.GetCloudscapeConstants().cloudsAtmosphereOuterRadius;
 		lightsData.cloudsTransmittanceViewProj = atmosphereSystem.ComputeCloudsTransmittanceMapViewProj();
 		lightsData.cloudsTransmittanceMap      = atmosphereSystem.GetCloudsTransmittanceTexture();
 	}

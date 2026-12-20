@@ -69,14 +69,12 @@ struct SceneTestCamera
 		serializer.Serialize("Rotation", rotation);
 		serializer.Serialize("FOV", fovDegrees);
 		serializer.Serialize("Near", nearPlane);
-		serializer.Serialize("Far", farPlane);
 	}
 
 	math::Vector3f location   = math::Vector3f::Zero();
 	math::Vector3f rotation   = math::Vector3f::Zero(); // Euler radians, same as SandboxCameraConfig
 	Real32         fovDegrees = 90.f;
 	Real32         nearPlane  = 0.1f;
-	Real32         farPlane   = 1000.f;
 };
 
 
@@ -370,7 +368,7 @@ void SceneTest::InitializeScene()
 	m_renderView->SetLocation(camera.location);
 	m_renderView->SetRotation(math::Utils::EulerToQuaternionRadians(camera.rotation.x(), camera.rotation.y(), camera.rotation.z()));
 	m_renderView->SetOutputRes(resolution);
-	m_renderView->SetPerspectiveProjection(math::Utils::DegreesToRadians(camera.fovDegrees), static_cast<Real32>(resolution.x()) / static_cast<Real32>(resolution.y()), camera.nearPlane, camera.farPlane);
+	m_renderView->SetPerspectiveProjection(math::Utils::DegreesToRadians(camera.fovDegrees), static_cast<Real32>(resolution.x()) / static_cast<Real32>(resolution.y()), camera.nearPlane);
 
 	m_renderView->settings = m_definition.viewSettings;
 

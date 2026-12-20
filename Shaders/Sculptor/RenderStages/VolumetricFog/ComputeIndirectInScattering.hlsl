@@ -3,7 +3,7 @@
 [[shader_params(VolumetricFogConstants, PARAMS_RENDER_VOLUMETRIC_FOG)]]
 [[shader_params(GPURenderView, VIEW)]]
 [[shader_params(IndirectInScatteringConstants, CONSTS)]]
-[[shader_params(DDGIGPUScene, PARAMS_D_D_G_I_SCENE)]]
+[[shader_params(DDGIGPUScene, DDGI)]]
 
 #include "RenderStages/VolumetricFog/VolumetricFog.hlsli"
 #include "DDGI/DDGITypes.hlsli"
@@ -34,7 +34,12 @@ void ComputeIndirectInScatteringCS(CS_INPUT input)
 
 		const float3 fogFroxelWorldLocation = NDCToWorldSpaceNoJitter(fogFroxelNDC, VIEW->sceneView);
 		
-		DDGISampleParams ddgiSampleParams = CreateDDGISampleParams(fogFroxelWorldLocation, 0.f, 0.f);
+		// Clamp position to last cascade, so we always have valid data
+		const DDGILODDefinition lastLOD = DDGI->ddgiLODs.lods[DDGI->ddgiLODs.lodsNum - 1u];
+		const DDGIVolumeGPUParams lastVolume = DDGI->volumesDef.volumes[lastLOD.volumeIdx];
+		const float3 sampleLocation = clamp(fogFroxelWorldLocation, lastVolume.probesOriginWorldLocation, lastVolume.probesEndWorldLocation);
+
+		DDGISampleParams ddgiSampleParams = CreateDDGISampleParams(sampleLocation, 0.f, 0.f);
 		ddgiSampleParams.sampleLocationBiasMultiplier = 0.f;
 		const float3 indirect = DDGISampleAverageLuminance(ddgiSampleParams, DDGISampleContext::Create());
 		const float phaseFunction = 1.f / (4.f * PI); // no anisotrophy

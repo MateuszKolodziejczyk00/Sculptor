@@ -117,7 +117,7 @@ static rg::RGTextureViewHandle RenderSkyViewLUT(rg::RenderGraphBuilder& graphBui
 
 	const math::Vector2u skyViewLUTResolution = skyViewParams.skyViewLUTResolution;
 
-	const rg::RGTextureViewHandle skyViewLUT = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Sky View LUT"), rg::TextureDef(skyViewLUTResolution, rhi::EFragmentFormat::RGBA16_S_Float));
+	const rg::RGTextureViewHandle skyViewLUT = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Sky View LUT"), rg::TextureDef(skyViewLUTResolution, rhi::EFragmentFormat::RGBA32_S_Float));
 
 	static const rdr::PipelineStateID pipeline = CompileRenderSkyViewLUTPipeline();
 
@@ -188,14 +188,14 @@ namespace aerial_perspective
 {
 
 BEGIN_SHADER_STRUCT(RenderAerialPerspectiveConstants)
-	SHADER_STRUCT_FIELD(Real32,                                    participatingMediaNear)
-	SHADER_STRUCT_FIELD(Real32,                                    participatingMediaFar)
-	SHADER_STRUCT_FIELD(rdr::GPUPtr<AtmosphereParams>,             atmosphereParams)
+	SHADER_STRUCT_FIELD(Real32,                                       participatingMediaNear)
+	SHADER_STRUCT_FIELD(Real32,                                       participatingMediaFar)
+	SHADER_STRUCT_FIELD(rdr::GPUPtr<AtmosphereParams>,                atmosphereParams)
 	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<DirectionalLightGPUData>, directionalLights)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector3f>,         transmittanceLUT)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<Real32>,                 dirLightShadowTerm)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector3f>,         indirectInScatteringTexture)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>,         rwAerialPerspective)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector3f>,            transmittanceLUT)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<Real32>,                    dirLightShadowTerm)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector3f>,            indirectInScatteringTexture)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>,            rwAerialPerspective)
 END_SHADER_STRUCT();
 
 
@@ -220,8 +220,8 @@ static rg::RGTextureViewHandle RenderAerialPerspective(rg::RenderGraphBuilder& g
 	static const rdr::PipelineStateID pipeline = CompileRenderAerialPerspectivePipeline();
 
 	RenderAerialPerspectiveConstants shaderConstants;
-	shaderConstants.participatingMediaNear = apData.fogParams->nearPlane;
-	shaderConstants.participatingMediaFar  = apData.fogParams->farPlane;
+	shaderConstants.participatingMediaNear      = apData.fogParams->nearPlane;
+	shaderConstants.participatingMediaFar       = apData.fogParams->farPlane;
 	shaderConstants.atmosphereParams            = atmosphere.atmosphereParams;
 	shaderConstants.directionalLights           = atmosphere.directionalLightsBuffer->GetFullView();
 	shaderConstants.transmittanceLUT            = atmosphere.transmittanceLUT;
@@ -240,6 +240,13 @@ static rg::RGTextureViewHandle RenderAerialPerspective(rg::RenderGraphBuilder& g
 } // aerial_perspective
 
 
+namespace atmosphere_constants
+{
+static constexpr Real32 mieScattering = 9.99f;
+static constexpr Real32 mieAbsorption = 1.11f;
+} // atmosphere_constants
+
+
 AtmosphereRenderSystem::AtmosphereRenderSystem(lib::MemoryArena& arena, RenderScene& owningScene)
 	: Super(arena, owningScene)
 	, m_isAtmosphereTextureDirty(false)
@@ -250,8 +257,8 @@ AtmosphereRenderSystem::AtmosphereRenderSystem(lib::MemoryArena& arena, RenderSc
 	m_atmosphereParams.groundAlbedo          = math::Vector3f::Constant(0.3f);
 	m_atmosphereParams.rayleighScattering    = math::Vector3f(5.802f, 13.558f, 33.1f);
 	m_atmosphereParams.rayleighAbsorption    = 0.0f;
-	m_atmosphereParams.mieScattering         = 9.99f;
-	m_atmosphereParams.mieAbsorption         = 1.11f;
+	m_atmosphereParams.mieScattering         = atmosphere_constants::mieScattering;
+	m_atmosphereParams.mieAbsorption         = atmosphere_constants::mieAbsorption;
 	m_atmosphereParams.ozoneAbsorption       = math::Vector3f(0.650f, 1.881f, 0.085f);
 	m_atmosphereParams.transmittanceAtZenith = atmosphere_utils::ComputeTransmittanceAtZenith(m_atmosphereParams);
 
@@ -260,7 +267,8 @@ AtmosphereRenderSystem::AtmosphereRenderSystem(lib::MemoryArena& arena, RenderSc
 	m_atmosphereParams.aerialPerspectiveParams.resolution    = apResolution;
 	m_atmosphereParams.aerialPerspectiveParams.rcpResolution = apResolution.cast<Real32>().cwiseInverse();
 	m_atmosphereParams.aerialPerspectiveParams.nearPlane     = 1.f;
-	m_atmosphereParams.aerialPerspectiveParams.farPlane      = 8000.f;
+	m_atmosphereParams.aerialPerspectiveParams.farPlane      = 32000.f;
+	m_atmosphereParams.aerialPerspectiveParams.distanceScale = 1.f;
 
 	InitializeResources();
 
@@ -275,7 +283,9 @@ void AtmosphereRenderSystem::Update(const SceneUpdateContext& context)
 
 	m_isAtmosphereTextureDirty = false;
 
-	if (GetOwningScene().lighting.IsDirectionalLightDirty())
+	const Bool areAtmosphereParamsDirty = ApplyAtmosphereSettings(GetOwningScene().settings.atmosphere);
+
+	if (GetOwningScene().lighting.IsDirectionalLightDirty() || areAtmosphereParamsDirty)
 	{
 		UpdateDirectionalLightIlluminance(GetOwningScene().lighting.GetDirectionalLight());
 		UpdateAtmosphereContext();
@@ -385,9 +395,6 @@ void AtmosphereRenderSystem::RenderAerialPerspective(rg::RenderGraphBuilder& gra
 
 void AtmosphereRenderSystem::InitializeResources()
 {
-	lib::SharedRef<rdr::Buffer> atmosphereParamsBuffer = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("Atmosphere Params Buffer"), rhi::BufferDefinition(rdr::shader_translator::HLSLSizeOf<AtmosphereParams>(), rhi::EBufferUsage::Uniform), rhi::EMemoryUsage::CPUToGPU);
-	m_atmosphereContext.atmosphereParams.Set(atmosphereParamsBuffer->GetFullView(), 0u);
-
 	const auto createLUT = [](const rdr::RendererResourceName& name, math::Vector2u resolution, rhi::EFragmentFormat format)
 	{
 		rhi::TextureDefinition textureDef(resolution, lib::Flags(rhi::ETextureUsage::StorageTexture, rhi::ETextureUsage::SampledTexture), format);
@@ -403,9 +410,32 @@ void AtmosphereRenderSystem::InitializeResources()
 	m_atmosphereContext.multiScatteringLUT	= createLUT(RENDERER_RESOURCE_NAME("Atmosphere Multi Scattering LUT"), math::Vector2u(32u, 32u), rhi::EFragmentFormat::RGBA16_UN_Float);
 }
 
+Bool AtmosphereRenderSystem::ApplyAtmosphereSettings(const AtmosphereSettings& settings)
+{
+	const Real32 mieScattering = atmosphere_constants::mieScattering * settings.mieDensity;
+	const Real32 mieAbsorption = atmosphere_constants::mieAbsorption * settings.mieDensity * settings.mieAbsorptionScale;
+
+	const Bool isMieDirty = m_atmosphereParams.mieScattering != mieScattering || m_atmosphereParams.mieAbsorption != mieAbsorption;
+	if (isMieDirty)
+	{
+		m_atmosphereParams.mieScattering         = mieScattering;
+		m_atmosphereParams.mieAbsorption         = mieAbsorption;
+		m_atmosphereParams.transmittanceAtZenith = atmosphere_utils::ComputeTransmittanceAtZenith(m_atmosphereParams);
+
+		m_shouldUpdateTransmittanceLUT = true;
+	}
+
+	Real32& apDistanceScale = m_atmosphereParams.aerialPerspectiveParams.distanceScale;
+
+	const Bool isDistanceScaleDirty = apDistanceScale != settings.aerialPerspectiveDistanceScale;
+	apDistanceScale = settings.aerialPerspectiveDistanceScale;
+
+	return isMieDirty || isDistanceScaleDirty;
+}
+
 void AtmosphereRenderSystem::UpdateAtmosphereContext()
 {
-	// Recreated instead of rewritten, because frames in flight may still read the previous light data
+	// Buffers are recreated instead of rewritten, because frames in flight may still read the previous data
 	const Uint64 requiredBufferSize = sizeof(rdr::HLSLStorage<DirectionalLightGPUData>);
 	m_atmosphereContext.directionalLightsBuffer = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("Atmosphere Directional Light Buffer"), rhi::BufferDefinition(requiredBufferSize, rhi::EBufferUsage::Storage), rhi::EMemoryUsage::CPUToGPU);
 
@@ -418,6 +448,8 @@ void AtmosphereRenderSystem::UpdateAtmosphereContext()
 
 	m_atmosphereParams.directionalLightsNum = 1u;
 
+	const lib::SharedRef<rdr::Buffer> atmosphereParamsBuffer = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("Atmosphere Params Buffer"), rhi::BufferDefinition(rdr::shader_translator::HLSLSizeOf<AtmosphereParams>(), rhi::EBufferUsage::Uniform), rhi::EMemoryUsage::CPUToGPU);
+	m_atmosphereContext.atmosphereParams.Set(atmosphereParamsBuffer->GetFullView(), 0u);
 	m_atmosphereContext.atmosphereParams.SetData(m_atmosphereParams);
 }
 

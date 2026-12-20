@@ -145,34 +145,32 @@ float3 CompositeCirrusClouds(in uint2 coords, in float3 background)
 	return cirrusClouds.rgb + background * cirrusClouds.a;
 }
 
-float3 CompositeVolumetricClouds(in uint2 coords, in float2 uv, in float2 pixelSize, in float3 background, in float backgroundLinearDepth, in float3 backgroundInScattering)
+float3 CompositeVolumetricClouds(in uint2 coords, in float2 uv, in float3 background, in float backgroundLinearDepth)
 {
-	const float cloudsLinearDepth = CONSTS->atmosphereParams->volumetricCloudsDepth.Load(uint3(coords, 0u));
+	const float cloudsDistance = CONSTS->atmosphereParams->volumetricCloudsDepth.Load(uint3(coords, 0u));
+	const float3 viewDirection = ComputeViewRayDirectionWS(VIEW->sceneView, uv);
+	const float cloudsLinearDepth = cloudsDistance * dot(viewDirection, VIEW->sceneView.viewForward);
 
 	if(cloudsLinearDepth < 0.f || cloudsLinearDepth > backgroundLinearDepth) // Skip clouds if they are behind opaque geometry
 	{
-		return background + backgroundInScattering;
+		return background;
 	}
 
 	float4 volumetricClouds = CONSTS->atmosphereParams->volumetricClouds.Load(uint3(coords, 0u));
 
 	if(volumetricClouds.a == 1.f || any(isnan(volumetricClouds))) // NaNs here can be caused by upsampling using samples that were rejected due to occlusion. In practice this shoould be fixed in upsampling code
 	{
-		return background + backgroundInScattering;
+		return background;
 	}
 
-	volumetricClouds.rgb = ExposedLuminanceToLuminance(volumetricClouds.rgb);
-
 	const IntegratedVolumetricFog integratedFog = SampleInegratedVolumetricFog(uv, cloudsLinearDepth);
-	const float3 fogInScattering = ExposedLuminanceToLuminance(integratedFog.inScattering);
-	const float fogTransmittance = integratedFog.transmittance;
-	volumetricClouds.rgb = fogInScattering + volumetricClouds.rgb * fogTransmittance;
+	const IntegratedAerialPerspective ap = SampleAerialPerspective(uv, cloudsLinearDepth);
 
-	IntegratedAerialPerspective ap = SampleAerialPerspective(uv, cloudsLinearDepth);
-	const float3 apInScattering = ExposedLuminanceToLuminance(ap.inScattering) * (1.f - volumetricClouds.a) * fogTransmittance; // multiply by coverage because we assume that sky is behind. Sky already has this inside itself
-	const float apTransmittance = ap.transmittance;
+	const float3 cloudsLuminance = ExposedLuminanceToLuminance(volumetricClouds.rgb) * ap.transmittance * integratedFog.transmittance;
+	const float3 inScattering = ExposedLuminanceToLuminance(integratedFog.inScattering + ap.inScattering * integratedFog.transmittance);
 
-	return volumetricClouds.rgb + ((background + backgroundInScattering - fogInScattering - apInScattering) * volumetricClouds.a);
+	// Background already has its own fog and aerial perspective, and clouds luminance is already multiplied by their coverage
+	return cloudsLuminance + inScattering * (1.f - volumetricClouds.a) + background * volumetricClouds.a;
 }
 #endif // VOLUMETRIC_CLOUDS_ENABLED
 
@@ -345,12 +343,10 @@ void CompositeLightingCS(CS_INPUT input)
 	}
 #endif
 
-	luminance = luminance * integratedFog.transmittance * ap.transmittance;
+	luminance = luminance * integratedFog.transmittance * ap.transmittance + ExposedLuminanceToLuminance(integratedFog.inScattering + ap.inScattering);
 
 #if VOLUMETRIC_CLOUDS_ENABLED
-	luminance = CompositeVolumetricClouds(pixel, uv, pixelSize, luminance, linearDepth, ExposedLuminanceToLuminance(integratedFog.inScattering + ap.inScattering));
-#else
-	luminance += ExposedLuminanceToLuminance(integratedFog.inScattering);
+	luminance = CompositeVolumetricClouds(pixel, uv, luminance, linearDepth);
 #endif // VOLUMETRIC_CLOUDS_ENABLED
 
 #if RT_REFLECTIONS_ENABLED

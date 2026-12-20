@@ -291,6 +291,7 @@ std::optional<TerrainCompilationResult> CompileTerrain(const AssetInstance& asse
 			materialsMap.minBounds     = minBounds;
 			materialsMap.rcpBoundsSize = (maxBounds - minBounds).cwiseInverse();
 			materialsMap.resolution    = materialsMapTexture->GetResolution2D().cast<Real32>();
+			materialsMap.rcpResolution = materialsMap.resolution.cwiseInverse();
 			materialsMap.materialIDs   = materialsMapTexture;
 
 			bake_far_lod::BakeFarLODConstants bakeConstants{};

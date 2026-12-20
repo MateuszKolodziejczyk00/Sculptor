@@ -28,20 +28,22 @@ float3 ComputeSunTransmittance(float3 location, float3 sunDirection, float steps
 
 	const float rcpStepsNum = rcp(stepsNum);
 
-	float t = 0.f;
+	float stepBeginT = 0.f;
 	float3 transmittance = 1.f;
 
 	for (float i = 0; i < stepsNum; i += 1.f)
 	{
-		const float newT = (i + 0.3f) * rcpStepsNum * atmosphereIntersection.GetTime();
-		const float dt = newT - t;
-		t = newT;
+		const float stepEndT = ComputeAtmosphereRaymarchDistance(i + 1.f, rcpStepsNum, atmosphereIntersection.GetTime());
+		const float dt = stepEndT - stepBeginT;
 
-		const float3 currentLocation = rayToSun.origin + rayToSun.direction * t;
+		const float sampleT = lerp(stepBeginT, stepEndT, 0.5f);
+		const float3 sampleLocation = rayToSun.origin + rayToSun.direction * sampleT;
 
-		const ScatteringValues scatteringValues = ComputeScatteringValues(*PARAMS_RENDER_TRANSMITTANCE_L_U_T->atmosphereParams, currentLocation);
+		const ScatteringValues scatteringValues = ComputeScatteringValues(*PARAMS_RENDER_TRANSMITTANCE_L_U_T->atmosphereParams, sampleLocation);
 
 		transmittance *= exp(-dt * scatteringValues.extinction);
+
+		stepBeginT = stepEndT;
 	}
 	
 	return transmittance;
@@ -62,7 +64,7 @@ void RenderTransmittanceLUTCS(CS_INPUT input)
 		const float cosSunTheta = uv.x * 2.f - 1.f;
 		const float sinSunTheta = sqrt(1.f - Pow2(cosSunTheta));
 		
-		const float heightMM = lerp(PARAMS_RENDER_TRANSMITTANCE_L_U_T->atmosphereParams->groundRadiusMM, PARAMS_RENDER_TRANSMITTANCE_L_U_T->atmosphereParams->atmosphereRadiusMM, uv.y);
+		const float heightMM = ComputeAtmosphereLUTsHeight(*PARAMS_RENDER_TRANSMITTANCE_L_U_T->atmosphereParams, uv.y);
 
 		const float3 location = float3(0.f, 0.f, heightMM);
 

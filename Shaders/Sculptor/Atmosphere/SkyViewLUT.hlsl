@@ -25,15 +25,15 @@ float3 RaymarchScattering(in Ray ray, in float3 lightDirection, in float stepsNu
     float3 luminance = 0.f;
     float3 transmittance = 1.f;
 
-    float currentT = 0.f;
+    float stepBeginT = 0.f;
 
     for (float i = 0.f; i < stepsNum; i += 1.f)
     {
-        const float newT = (i + 0.3f) * rcpStepsNum * distance;
-        const float dt = newT - currentT;
-        currentT = newT;
+        const float stepEndT = ComputeAtmosphereRaymarchDistance(i + 1.f, rcpStepsNum, distance);
+        const float dt = stepEndT - stepBeginT;
 
-        const float3 sampleLocation =  ray.origin + ray.direction * currentT;
+        const float sampleT = lerp(stepBeginT, stepEndT, 0.5f);
+        const float3 sampleLocation = ray.origin + ray.direction * sampleT;
 
         const ScatteringValues scatteringValues = ComputeScatteringValues(*CONSTS->atmosphereParams, sampleLocation);
 
@@ -52,6 +52,8 @@ float3 RaymarchScattering(in Ray ray, in float3 lightDirection, in float stepsNu
 
         luminance += scatteringIntegral * transmittance;
         transmittance *= sampleTransmittance;
+
+        stepBeginT = stepEndT;
     }
 
     return luminance;

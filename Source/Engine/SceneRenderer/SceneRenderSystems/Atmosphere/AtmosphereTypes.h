@@ -21,6 +21,7 @@ BEGIN_SHADER_STRUCT(AerialPerspectiveParams)
 	SHADER_STRUCT_FIELD(Real32,         nearPlane)
 	SHADER_STRUCT_FIELD(math::Vector3f, rcpResolution)
 	SHADER_STRUCT_FIELD(Real32,         farPlane)
+	SHADER_STRUCT_FIELD(Real32,         distanceScale)
 END_SHADER_STRUCT();
 
 

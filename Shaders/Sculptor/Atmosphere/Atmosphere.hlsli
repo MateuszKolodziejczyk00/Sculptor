@@ -36,8 +36,6 @@ struct ScatteringValues
     float3 rayleighScattering;
     float mieScattering;
     float3 extinction;
-
-    float3 rayleighExtinction;
 };
 
 
@@ -60,8 +58,6 @@ ScatteringValues ComputeScatteringValues(in AtmosphereParams atmosphere, float3 
 
     result.extinction = rayleighAbsorption + mieAbsorption + ozoneAbsorption + result.rayleighScattering + result.mieScattering;
 
-    result.rayleighExtinction = rayleighAbsorption + result.rayleighScattering;
-
     return result;
 }
 
@@ -72,6 +68,20 @@ float3 GetLocationInAtmosphere(in AtmosphereParams atmosphere, in float3 viewLoc
 }
 
 
+// More resolution close to the ground where air is dense
+float ComputeAtmosphereLUTsHeight(in AtmosphereParams atmosphere, in float lutV)
+{
+    return lerp(atmosphere.groundRadiusMM, atmosphere.atmosphereRadiusMM, Pow2(lutV));
+}
+
+
+// Steps grow with distance, because air is dense close to the ray origin and thin far from it
+float ComputeAtmosphereRaymarchDistance(in float stepIdx, in float rcpStepsNum, in float rayDistance)
+{
+    return Pow2(stepIdx * rcpStepsNum) * rayDistance;
+}
+
+
 float2 ComputeAtmosphereLUTsUV(in AtmosphereParams atmosphere, in float3 location, in float3 sunDirection)
 {
     const float height = length(location);
@@ -79,7 +89,7 @@ float2 ComputeAtmosphereLUTsUV(in AtmosphereParams atmosphere, in float3 locatio
     const float cosSunZenithAngle = dot(upDirection, sunDirection);
     
     const float u = cosSunZenithAngle * 0.5f + 0.5f;
-    const float v = saturate((height - atmosphere.groundRadiusMM) / (atmosphere.atmosphereRadiusMM - atmosphere.groundRadiusMM));
+    const float v = sqrt(saturate((height - atmosphere.groundRadiusMM) / (atmosphere.atmosphereRadiusMM - atmosphere.groundRadiusMM)));
 
     return float2(u, v);
 }

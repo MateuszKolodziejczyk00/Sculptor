@@ -34,7 +34,7 @@ END_SHADER_STRUCT();
 namespace projection
 {
 
-math::Matrix4f CreatePerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near, Real32 far);
+math::Matrix4f CreatePerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near);
 math::Matrix4f CreateOrthographicsProjection(Real32 near, Real32 far, Real32 bottom, Real32 top, Real32 left, Real32 right);
 
 } // projection
@@ -46,7 +46,7 @@ public:
 
 	SceneView();
 
-	void					SetPerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near, Real32 far);
+	void					SetPerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near);
 	void					SetShadowPerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near, Real32 far);
 	void					SetOrthographicsProjection(Real32 near, Real32 far, Real32 bottom, Real32 top, Real32 left, Real32 right);
 	const math::Matrix4f&	GetProjectionMatrix() const;
@@ -100,7 +100,7 @@ private:
 	math::Quaternionf	m_rotation         = math::Quaternionf::Identity();
 
 	Real32					m_nearPlane = 0.f;
-	Real32					m_farPlane  = 0.f;
+	std::optional<Real32>	m_farPlane;
 
 	SceneViewData			m_viewRenderingData = {};
 	SceneViewCullingData	m_viewCullingData   = {};

@@ -14,8 +14,7 @@
 			0.0
 		],
 		"FOV": 60.0,
-		"Near": 0.05,
-		"Far": 1000.0
+		"Near": 0.05
 	},
 	"WarmupFrames": 64,
 	"Sun": {

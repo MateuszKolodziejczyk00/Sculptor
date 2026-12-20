@@ -31,6 +31,8 @@ public:
 
 	Bool AreVolumetricCloudsEnabled() const { return m_volumetricCloudsEnabled; }
 
+	const CloudscapeConstants& GetCloudscapeConstants() const { return m_cloudscapeConstants; }
+
 private:
 
 	void RenderPerView(rg::RenderGraphBuilder& graphBuilder, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const CloudscapeContext& cloudscapeContext);

@@ -8,7 +8,7 @@ namespace spt::rsc
 namespace projection
 {
 
-math::Matrix4f CreatePerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near, Real32 far)
+math::Matrix4f CreatePerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near)
 {
 	const Real32 h = 1.f / std::tan(fovRadians * 0.5f);
 
@@ -44,12 +44,12 @@ SceneView::SceneView()
 	SetJitter(math::Vector2f::Zero());
 }
 
-void SceneView::SetPerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near, Real32 far)
+void SceneView::SetPerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near)
 {
-	m_projectionMatrix = projection::CreatePerspectiveProjection(fovRadians, aspect, near, far);
+	m_projectionMatrix = projection::CreatePerspectiveProjection(fovRadians, aspect, near);
 
 	m_nearPlane	= near;
-	m_farPlane	= far;
+	m_farPlane.reset();
 }
 
 void SceneView::SetShadowPerspectiveProjection(Real32 fovRadians, Real32 aspect, Real32 near, Real32 far)
@@ -259,10 +259,14 @@ void SceneView::UpdateCullingData()
 	m_viewCullingData.cullingPlanes[2] = viewProjection.row(3) + viewProjection.row(1);	// top plane:		-y < w  ---> w + y > 0
 	m_viewCullingData.cullingPlanes[3] = viewProjection.row(3) - viewProjection.row(1);	// bottom plane:	 y < w  ---> w - y > 0
 	
-	if (IsPerspectiveMatrix())
+	const Bool hasFarPlane = m_farPlane.has_value();
+	if (!hasFarPlane)
 	{
-		// Far plane culling. For this one we use cached far plane value because we may not have far plane culling in projection matrix (as we're using infinite far in some cases)
-		m_viewCullingData.cullingPlanes[4] = -viewProjection.row(3) + math::RowVector4f(0.f, 0.f, 0.f, m_farPlane);
+		m_viewCullingData.cullingPlanes[4] = math::Vector4f(0.f, 0.f, 0.f, 1.f);	// infinite far, always passes
+	}
+	else if (IsPerspectiveMatrix())
+	{
+		m_viewCullingData.cullingPlanes[4] = -viewProjection.row(3) + math::RowVector4f(0.f, 0.f, 0.f, *m_farPlane);
 	}
 	else
 	{
@@ -270,8 +274,10 @@ void SceneView::UpdateCullingData()
 	}
 
 	// normalize planes (we need normals to compare with bounding spheres radius)
-	for (math::Vector4f& cullingPlane : m_viewCullingData.cullingPlanes)
+	const Uint32 planesToNormalizeNum = hasFarPlane ? 5u : 4u;
+	for (Uint32 planeIdx = 0u; planeIdx < planesToNormalizeNum; ++planeIdx)
 	{
+		math::Vector4f& cullingPlane = m_viewCullingData.cullingPlanes[planeIdx];
 		const Real32 norm = cullingPlane.head<3>().norm();
 		cullingPlane /= norm;
 	}

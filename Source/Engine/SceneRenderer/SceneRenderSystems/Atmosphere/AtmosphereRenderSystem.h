@@ -33,6 +33,8 @@ public:
 
 	Bool AreVolumetricCloudsEnabled() const { return m_volumetricCloudsRenderer.AreVolumetricCloudsEnabled(); }
 
+	const clouds::CloudscapeConstants& GetCloudscapeConstants() const { return m_volumetricCloudsRenderer.GetCloudscapeConstants(); }
+
 	const lib::SharedPtr<rdr::TextureView>& GetCloudsTransmittanceTexture() const { return m_volumetricCloudsRenderer.GetCloudsTransmittanceTexture(); }
 
 	math::Matrix4f ComputeCloudsTransmittanceMapViewProj() const;
@@ -46,6 +48,8 @@ private:
 	void RenderAerialPerspective(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const RenderViewEntryContext& context) const;
 
 	void InitializeResources();
+
+	Bool ApplyAtmosphereSettings(const AtmosphereSettings& settings);
 
 	void UpdateAtmosphereContext();
 

@@ -15,6 +15,11 @@
 
 #define TERRAIN_POM_LODS_NUM 5
 
+// Must match terrain_consts::materialCacheLODsNum
+#define TERRAIN_MATERIAL_CACHE_LODS_NUM 9
+
+#define TERRAIN_GRASS_OCCLUSION_FADE_METERS 64.f
+
 
 struct TerrainCacheMaterial : IMaterial
 {
@@ -43,7 +48,7 @@ struct TerrainCacheMaterial : IMaterial
 
 #if !SPT_RAY_TRACING_SHADER 
 		[unroll]
-		for (int i = 0; i < 8; ++i)
+		for (int i = 0; i < TERRAIN_MATERIAL_CACHE_LODS_NUM; ++i)
 		{
 			const TerrrainMaterialCacheLOD matCacheLOD = terrainInterface.materialCache.lods[i];
 			const float2 lodUV = (evalParams.worldLocation.xy - matCacheLOD.minBounds) * matCacheLOD.rcpRange;
@@ -75,8 +80,10 @@ struct TerrainCacheMaterial : IMaterial
 		}
 
 #if !SPT_RAY_TRACING_SHADER 
-		if (all(evalParams.worldLocation.xy >= terrainInterface.grassFieldDef.worldSpaceMin)
-			&& all(evalParams.worldLocation.xy <= terrainInterface.grassFieldDef.worldSpaceMax))
+		const float2 grassFieldBorderDists = min(evalParams.worldLocation.xy - terrainInterface.grassFieldDef.worldSpaceMin, terrainInterface.grassFieldDef.worldSpaceMax - evalParams.worldLocation.xy);
+		const float grassFieldBorderDist = min(grassFieldBorderDists.x, grassFieldBorderDists.y);
+
+		if (grassFieldBorderDist > 0.f)
 		{
 			const TerrainMaterialsFactors materials = terrainInterface.GetMaterialsFactors(evalParams.worldLocation.xy);
 			float grassDensity = 0.f;
@@ -90,7 +97,9 @@ struct TerrainCacheMaterial : IMaterial
 				}
 			}
 
-			occlusion *= lerp(1.f, 0.4f, grassDensity);
+			const float grassOcclusionFade = saturate(grassFieldBorderDist * (1.f / TERRAIN_GRASS_OCCLUSION_FADE_METERS));
+
+			occlusion *= lerp(1.f, 0.4f, grassDensity * grassOcclusionFade);
 		}
 #endif // !SPT_RAY_TRACING_SHADER
 

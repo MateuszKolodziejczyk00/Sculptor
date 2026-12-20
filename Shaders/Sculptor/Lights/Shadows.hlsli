@@ -59,6 +59,30 @@ ShadowMapsManagerInterface ShadowMapsManager()
 	return ShadowMapsManagerInterface(SCENE->shadows);
 }
 
+
+float SampleCloudsTransmittance(in float3 location)
+{
+	if (!SCENE->lights.cloudsTransmittanceMap.IsValid())
+	{
+		return 1.f;
+	}
+
+	const float3 cloudsAtmosphereCenter = float3(0.f, 0.f, SCENE->lights.cloudsAtmosphereCenterZ);
+	if (distance(location, cloudsAtmosphereCenter) > SCENE->lights.cloudsAtmosphereOuterRadius)
+	{
+		return 1.f;
+	}
+
+	const float4 ctmCS = mul(SCENE->lights.cloudsTransmittanceViewProj, float4(location, 1.f));
+	if (any(abs(ctmCS.xy) > ctmCS.w))
+	{
+		return 1.f;
+	}
+
+	const float2 ctmUV = (ctmCS.xy / ctmCS.w) * 0.5f + 0.5f;
+	return SCENE->lights.cloudsTransmittanceMap.SampleLevel(BindlessSamplers::LinearClampEdge(), ctmUV, 0.f);
+}
+
 #endif // PARAM_RenderSceneConstants
 
 
