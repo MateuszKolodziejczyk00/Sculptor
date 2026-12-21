@@ -19,6 +19,15 @@
 
 #define GRASS_WIDTH 0.03
 
+// Blades per m2 next to the view. Must match the blades generated per cell in GenerateGrassBladesDefs.hlsl
+#define GRASS_MAX_DENSITY            256.f
+#define GRASS_FULL_DENSITY_DISTANCE  10.f
+#define GRASS_LOD0_DISTANCE          32.f
+#define GRASS_FULL_DENSITY_WIDTH     0.5f
+#define GRASS_MAX_WIDTH_SCALE        5.f
+#define GRASS_RANK_FADE              0.3f
+#define GRASS_BLADE_RANK_MAX         32767u
+
 
 static const float2 g_grassBladeVertices_LOD0[GRASS_BLADE_VERTICES_NUM_LOD0] =
 {
@@ -66,9 +75,17 @@ static const float2 g_grassBladeVertices_LOD1[GRASS_BLADE_VERTICES_NUM_LOD1] =
 
 uint GenerateGrassBladeHash(in float2 location)
 {
-	const uint x = asuint(location.x * 1000.f);
-	const uint y = asuint(location.y * 1000.f);
-	return x * 73856093u ^ y * 19349663u;
+	// Visibility pass and materials pass must get the same hash for a blade, and inexact float results are not bit-identical between pipelines, so only exact operations are used
+	const int2 quantized = int2(floor(location * 256.f));
+	return uint(quantized.x) * 73856093u ^ uint(quantized.y) * 19349663u;
+}
+
+
+// Fraction of GRASS_MAX_DENSITY that is kept at given distance from the view. Blade exists if its rank is lower
+float ComputeGrassDensityAlpha(in float distance)
+{
+	const float alpha = saturate(GRASS_FULL_DENSITY_DISTANCE / distance);
+	return alpha * sqrt(alpha);
 }
 
 
@@ -140,6 +157,7 @@ struct GrassVertexProcessor
 	float         leanYaw;
 	float         leanFactor;
 	float         materialVariation;
+	float         widthScale;
 	bool          isLOD1;
 
 	RngState      bladeRng;
@@ -170,6 +188,14 @@ struct GrassVertexProcessor
 		processor.leanFactor        = (clumpRng.Next() * 0.7f + bladeRng.Next() * 0.3f) * 0.5f + 0.5f;
 		processor.materialVariation = (clumpRng.Next() * 0.7f + bladeRng.Next() * 0.3f);
 		processor.isLOD1            = (inBladeDef.flags & GRASS_BLADE_FLAGS_LOD_1) != 0u;
+
+		// Fewer blades far from the view are made wider to keep the coverage. Blade grows as view gets closer instead of popping in.
+		// Width grows slower than density drops, because at grazing angles blades overlap more with distance
+		const float densityAlpha = ComputeGrassDensityAlpha(distance(VIEW->sceneView.viewLocation.xy, inBladeDef.location));
+		const float rank         = float(inBladeDef.flags >> 1u) / float(GRASS_BLADE_RANK_MAX);
+		const float fadeIn       = saturate((densityAlpha - rank) / (densityAlpha * GRASS_RANK_FADE));
+		processor.widthScale     = GRASS_FULL_DENSITY_WIDTH * min(rsqrt(densityAlpha), GRASS_MAX_WIDTH_SCALE) * fadeIn;
+		processor.height        *= fadeIn;
 		processor.bladeRng          = bladeRng;
 		processor.clumpRng          = clumpRng;
 
@@ -241,11 +267,7 @@ struct GrassVertexProcessor
 		const float3 pointOnCurve = curve.Evaluate(bladeVertex.y);
 		const float3 tangent = normalize(curve.EvaluateDerivative(bladeVertex.y));
 
-		float width = bladeVertex.x * thickeningFactor;
-		if ((isLOD1))
-		{
-			width *= 3.f;
-		}
+		const float width = bladeVertex.x * thickeningFactor * widthScale;
 
 		float3 vert = pointOnCurve;
 		vert.xy += sideDirection * width;

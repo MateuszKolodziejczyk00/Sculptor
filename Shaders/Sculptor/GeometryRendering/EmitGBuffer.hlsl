@@ -516,6 +516,9 @@ FS_Output EmitGrassGBuffer_FS(in OutputVertex vertexInput)
 	const float widthAlpha = InterpolateAttribute<float>(triangleVertex[0].widthAlpha, triangleVertex[1].widthAlpha, triangleVertex[2].widthAlpha, barycentrics);
 	triangleNormal = normalize(triangleNormal + grassProcessor.GetBladeTangent() * widthAlpha * 0.5f);
 
+	// Blades have no transmission, so ones facing away from the light would be black. Bending normals up lights the field more like the ground under it
+	triangleNormal = normalize(triangleNormal + float3(0.f, 0.f, 0.8f));
+
 	float3 triangleTangent = grassProcessor.GetBladeTangent();
 	triangleTangent = normalize(triangleTangent - triangleNormal * dot(triangleTangent, triangleNormal));
 	const float3 triangleBitangent = normalize(cross(triangleNormal, triangleTangent));

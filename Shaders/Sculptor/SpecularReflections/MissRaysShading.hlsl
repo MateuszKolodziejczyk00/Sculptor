@@ -67,7 +67,7 @@ void MissRaysShadingCS(CS_INPUT input)
 			const CloudscapeSample cloudscapeSample = SampleHighResCloudscape(worldLocation, rayDirection);
 			luminance = cloudscapeSample.inScattering + luminance * cloudscapeSample.transmittance;
 
-			const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(CONSTS->heightFog, worldLocation, reservoirHitLocation);
+			const float3 fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(CONSTS->heightFog, worldLocation, reservoirHitLocation);
 			luminance *= fogTransmittance;
 
 			luminance += SampleCloudscapeInScattering(worldLocation, rayDirection);

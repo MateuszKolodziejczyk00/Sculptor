@@ -55,6 +55,8 @@ void ParticipatingMediaCS(CS_INPUT input)
 
 		// Apply constant fog term
 		scatteringExtinction += ComputeScatteringAndExtinction(fogAlbedo, CONSTS->constantFogExtinction, density);
+		// RGB scattering is albedo * RGB extinction. Alpha keeps the grey extinction, the tint is applied when integrating
+		scatteringExtinction.rgb *= CONSTS->extinctionTint;
 
 		CONSTS->participatingMediaTexture[input.globalID] = scatteringExtinction;
 	}

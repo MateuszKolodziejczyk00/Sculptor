@@ -10,7 +10,15 @@
                 "fog": {
                     "globalDensity": 0.1,
                     "heightFalloff": 0.1,
-                    "phaseAnisotropy": 0.2
+                    "horizon": {
+                        "phaseAnisotropy": 0.2
+                    },
+                    "lowSun": {
+                        "phaseAnisotropy": 0.2
+                    },
+                    "highSun": {
+                        "phaseAnisotropy": 0.2
+                    }
                 },
                 "clouds": {
                     "enable": false

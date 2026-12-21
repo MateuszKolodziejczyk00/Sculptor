@@ -44,7 +44,7 @@ float3 ComputeFogInScatteringAtLocation(in float3 location, in float3 toRayOrigi
 	{
 		const DirectionalLightGPUData directionalLight = SCENE->lights.directionalLights[i];
 
-		float visibility = WSC().SampleShadows(location) * EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, location, location - directionalLight.direction * 1500.f);
+		float visibility = WSC().SampleShadows(location);
 		if (i == 0u)
 		{
 			visibility *= SampleCloudsTransmittance(location);
@@ -52,7 +52,8 @@ float3 ComputeFogInScatteringAtLocation(in float3 location, in float3 toRayOrigi
 
 		if (visibility > 0.f)
 		{
-			inScattering += visibility * PhaseFunction(toRayOrigin, directionalLight.direction, SCENE->lights.fogPhaseAnisotropy) * directionalLight.illuminance;
+			const float3 fogTransmittance = EvaluateHeightFogSunTransmittance(SCENE->lights.heightFog, location, -directionalLight.direction);
+			inScattering += visibility * fogTransmittance * PhaseFunction(toRayOrigin, directionalLight.direction, SCENE->lights.heightFog.phaseAnisotropy) * directionalLight.illuminance;
 		}
 	}
 
@@ -80,7 +81,7 @@ float3 ComputeFogInScatteringAtLocation(in float3 location, in float3 toRayOrigi
 						visibility = EvaluatePointLightShadowsAtLocation(location, localLight.location, localLight.range, localLight.shadowMapFirstFaceIdx);
 					}
 
-					inScattering += visibility * PhaseFunction(toRayOrigin, -toLight * rsqrt(dist2), SCENE->lights.fogPhaseAnisotropy) * illuminance;
+					inScattering += visibility * PhaseFunction(toRayOrigin, -toLight * rsqrt(dist2), SCENE->lights.heightFog.phaseAnisotropy) * illuminance;
 				}
 			}
 		}

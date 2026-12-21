@@ -246,14 +246,12 @@ void SandboxRenderer::UpdatePreRender(engn::FrameContext& frame)
 		rsc::DirectionalLightData dirLightData = m_world->GetRenderScene()->lighting.GetDirectionalLight();
 		if (dirLightType == EDirLightType::Sun)
 		{
-			dirLightData.color             = math::Vector3f(1.f, 0.825f, 0.707f);
-			dirLightData.sunDiskEC         = 11.4f;
+			dirLightData.color             = math::Vector3f(1.f, 0.95f, 0.88f);
 			dirLightData.zenithIlluminance = 132000.f;
 		}
 		else
 		{
 			dirLightData.color             = math::Vector3f(0.3f, 0.3f, 0.35f);
-			dirLightData.sunDiskEC         = 0.4f;
 			dirLightData.zenithIlluminance = 0.1f;
 		}
 
@@ -558,12 +556,11 @@ void SandboxRenderer::InitializeRenderScene()
 
 	{
 		rsc::DirectionalLightData directionalLightData;
-		directionalLightData.color                  = math::Vector3f(1.f, 0.825f, 0.707f);
+		directionalLightData.color                  = math::Vector3f(1.f, 0.95f, 0.88f);
 		directionalLightData.zenithIlluminance      = 132000.f;
 		directionalLightData.direction              = math::Vector3f(-0.5f, -0.3f, -1.7f).normalized();
 		directionalLightData.lightConeAngle         = 0.0046f;
 		directionalLightData.sunDiskAngleMultiplier = 3.8f;
-		directionalLightData.sunDiskEC              = 9.4f;
 		m_world->GetRenderScene()->lighting.SetDirectionalLight(directionalLightData);
 	}
 

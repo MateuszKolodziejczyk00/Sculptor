@@ -626,8 +626,7 @@ void LightsRenderSystem::UpdateGPUSceneData(const SceneUpdateContext& context, R
 	SPT_CHECK(!!atmosphereContext.directionalLightsBuffer);
 
 	SceneLightsData lightsData;
-	lightsData.heightFog                      = ParticipatingMediaViewRenderSystem::CreateHeightFogParams(scene.settings.fog);
-	lightsData.fogPhaseAnisotropy             = scene.settings.fog.phaseAnisotropy;
+	lightsData.heightFog                      = ParticipatingMediaViewRenderSystem::CreateHeightFogParams(scene.settings.fog, scene.lighting.GetDirectionalLight().direction);
 	lightsData.localLightsNum                 = static_cast<Uint32>(localLightsNum);
 	lightsData.directionalLightsNum           = atmosphereSystem.GetAtmosphereParams().directionalLightsNum;
 	lightsData.localLights                    = m_sceneLocalLightsBuffer->GetFullView();

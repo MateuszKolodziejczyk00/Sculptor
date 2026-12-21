@@ -31,7 +31,7 @@ void IntegrateInScatteringCS(CS_INPUT input)
 		float currentZ = 0.f;
 
 		float3 integratedScattering = 0.f;
-		float integratedTransmittance = 1.f;
+		float4 integratedTransmittance = 1.f; // RGB, grey (A)
 
 		const int2 groupBegin = int2(input.groupID.xy) * GROUP_SIZE;
 		const int filterRadius = int(CONSTS->filterKernelSize);
@@ -45,24 +45,25 @@ void IntegrateInScatteringCS(CS_INPUT input)
 			const float4 inScatteringExtinction = CONSTS->inScatteringTexture.SampleLevel(BindlessSamplers::NearestClampEdge(), float3(uv, z * FOG_CONSTS->fogGridInvRes.z), 0);
 
 			const float3 inScattering = inScatteringExtinction.rgb;
-			const float extinction = inScatteringExtinction.a;
+			const float4 extinction = inScatteringExtinction.a * float4(CONSTS->extinctionTint, 1.f);
 
 			const float sliceLength = (nextZ - currentZ) * rayLengthPerDepth;
-			const float opticalDepth = extinction * sliceLength;
+			const float4 opticalDepth = extinction * sliceLength;
 
-			const float transmittance = exp(-opticalDepth);
+			const float4 transmittance = exp(-opticalDepth);
 
 			// L - slice length, S - in-scattering
 			// Light scattered in the slice, dimmed by the fog in front of it: integral of S * exp(-extinction * x) over [0, L] = S * (1 - transmittance) / extinction
 			// For small optical depth this converges to S * L. Used there, because (1 - transmittance) loses float precision and it's 0 / 0 without  fog
-			const float3 scattering = opticalDepth > 0.001f ? (inScattering * (1.f - transmittance)) / extinction : inScattering * sliceLength;
+			const float3 scattering = select(opticalDepth.rgb > 0.001f, (inScattering * (1.f - transmittance.rgb)) / extinction.rgb, inScattering * sliceLength);
 
-			integratedScattering += scattering * integratedTransmittance;
+			integratedScattering += scattering * integratedTransmittance.rgb;
 			integratedTransmittance *= max(transmittance, 0.f);
 
 			currentZ = nextZ;
 
-			CONSTS->integratedInScatteringTexture[uint3(input.globalID.xy, z)] = float4(integratedScattering, integratedTransmittance);
+			// Only grey transmittance is stored, CompositeLighting gets RGB from it with pow(grey, extinctionTint)
+			CONSTS->integratedInScatteringTexture[uint3(input.globalID.xy, z)] = float4(integratedScattering, integratedTransmittance.a);
 		}
 	}
 }

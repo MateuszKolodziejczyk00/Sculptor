@@ -88,6 +88,7 @@ BEGIN_SHADER_STRUCT(RenderParticipatingMediaParams)
 	SHADER_STRUCT_FIELD(Real32,                            constantFogDensity)
 	SHADER_STRUCT_FIELD(Real32,                            constantFogExtinction)
 	SHADER_STRUCT_FIELD(Real32,                            fogHeightFalloff)
+	SHADER_STRUCT_FIELD(math::Vector3f,                    extinctionTint)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>, participatingMediaTexture)
 END_SHADER_STRUCT();
 
@@ -95,17 +96,16 @@ END_SHADER_STRUCT();
 SIMPLE_COMPUTE_PSO(RenderParticipatingMediaPSO, "Sculptor/RenderStages/VolumetricFog/RenderParticipatingMedia.hlsl", ParticipatingMediaCS);
 
 
-static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const ViewRenderingSpec& viewSpec, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
+static void Render(rg::RenderGraphBuilder& graphBuilder, const HeightFogParams& heightFogParams, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams)
 {
 	SPT_PROFILER_FUNCTION();
 
-	const HeightFogSettings& fogSettings = renderScene.settings.fog;
-
 	RenderParticipatingMediaParams pariticipatingMediaParams;
-	pariticipatingMediaParams.constantFogAlbedo         = fogSettings.albedo;
-	pariticipatingMediaParams.constantFogDensity        = fogSettings.globalDensity;
-	pariticipatingMediaParams.constantFogExtinction     = fogSettings.extinction;
-	pariticipatingMediaParams.fogHeightFalloff          = fogSettings.heightFalloff;
+	pariticipatingMediaParams.constantFogAlbedo         = heightFogParams.albedo;
+	pariticipatingMediaParams.constantFogDensity        = heightFogParams.density;
+	pariticipatingMediaParams.constantFogExtinction     = heightFogParams.extinction;
+	pariticipatingMediaParams.fogHeightFalloff          = heightFogParams.heightFalloff;
+	pariticipatingMediaParams.extinctionTint            = heightFogParams.extinctionTint;
 	pariticipatingMediaParams.participatingMediaTexture = fogParams.participatingMediaTextureView;
 
 	const math::Vector3u dispatchSize = math::Utils::DivideCeil(fogParams.volumetricFogResolution, math::Vector3u(4u, 4u, 4u));
@@ -220,7 +220,6 @@ static Bool Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 } // indirect
 
 BEGIN_SHADER_STRUCT(VolumetricFogInScatteringParams)
-	SHADER_STRUCT_FIELD(Real32,                            paseFunctionAnisotrophy)
 	SHADER_STRUCT_FIELD(Real32,                            enableDirectionalLightsInScattering)
 	SHADER_STRUCT_FIELD(Bool,                              enableIndirectInScattering)
 	SHADER_STRUCT_FIELD(Bool,                              hasValidHistory)
@@ -243,7 +242,6 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 	const Bool hasValidIndirectInScattering = indirect::Render(graphBuilder, rendererInterface, renderScene, viewSpec, fogParams, fogRenderingParams);
 
 	VolumetricFogInScatteringParams inScatteringParams;
-	inScatteringParams.paseFunctionAnisotrophy               = renderScene.settings.fog.phaseAnisotropy;
 	inScatteringParams.enableDirectionalLightsInScattering   = viewSpec.GetSettings().volumetricFog.enableDirLightsInScattering;
 	inScatteringParams.enableIndirectInScattering            = hasValidIndirectInScattering;
 	inScatteringParams.hasValidHistory                       = fogParams.historyLocalLightsInScattering.IsValid();
@@ -269,13 +267,14 @@ BEGIN_SHADER_STRUCT(IntegrateInScatteringConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector4f>, inScatteringTexture)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>, integratedInScatteringTexture)
 	SHADER_STRUCT_FIELD(Uint32,                            filterKernelSize)
+	SHADER_STRUCT_FIELD(math::Vector3f,                    extinctionTint)
 END_SHADER_STRUCT();
 
 
 SIMPLE_COMPUTE_PSO(IntegrateInScatteringPSO, "Sculptor/RenderStages/VolumetricFog/IntegrateInScattering.hlsl", IntegrateInScatteringCS);
 
 
-static void Render(rg::RenderGraphBuilder& graphBuilder, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams, Uint32 filterKernelSize)
+static void Render(rg::RenderGraphBuilder& graphBuilder, const HeightFogParams& heightFogParams, const VolumetricFogParams& fogParams, const VolumetricFogRenderingParams& fogRenderingParams, Uint32 filterKernelSize)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -283,6 +282,7 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const VolumetricFogPara
 	integrateInScatteringParams.inScatteringTexture           = fogParams.inScatteringTextureView;
 	integrateInScatteringParams.integratedInScatteringTexture = fogParams.integratedInScatteringTextureView;
 	integrateInScatteringParams.filterKernelSize              = filterKernelSize;
+	integrateInScatteringParams.extinctionTint                = heightFogParams.extinctionTint;
 
 	const math::Vector3u dispatchElements = math::Vector3u(fogParams.volumetricFogResolution.x(), fogParams.volumetricFogResolution.y(), 1u);
 	const math::Vector3u dispatchSize = math::Utils::DivideCeil(dispatchElements, math::Vector3u(8u, 8u, 1u));
@@ -381,6 +381,7 @@ void ParticipatingMediaViewRenderSystem::BeginFrame(rg::RenderGraphBuilder& grap
 	Super::BeginFrame(graphBuilder, renderScene, viewSpec);
 
 	m_sceneFogSettings = &renderScene.settings.fog;
+	m_sunDirection     = renderScene.lighting.GetDirectionalLight().direction;
 
 	viewSpec.GetRenderViewEntry(ERenderViewEntry::RenderParticipatingMedia).AddRawMember(this, &ParticipatingMediaViewRenderSystem::RenderParticipatingMedia);
 }
@@ -392,17 +393,44 @@ const VolumetricFogParams& ParticipatingMediaViewRenderSystem::GetVolumetricFogP
 
 HeightFogParams ParticipatingMediaViewRenderSystem::GetHeightFogParams() const
 {
-	return CreateHeightFogParams(*m_sceneFogSettings);
+	return CreateHeightFogParams(*m_sceneFogSettings, m_sunDirection);
 }
 
-HeightFogParams ParticipatingMediaViewRenderSystem::CreateHeightFogParams(const HeightFogSettings& fogSettings)
+HeightFogParams ParticipatingMediaViewRenderSystem::CreateHeightFogParams(const HeightFogSettings& fogSettings, const math::Vector3f& sunDirection)
 {
+	const Real32 sunElevation = math::Utils::RadiansToDegrees(std::asin(std::clamp(-sunDirection.normalized().z(), -1.f, 1.f)));
+
+	// Key ranges don't overlap, so keys stay in order also while their elevations are edited
+	const HeightFogKey* keys[]          = { &fogSettings.horizon, &fogSettings.lowSun, &fogSettings.highSun };
+	const Real32        keyElevations[] = { std::clamp(fogSettings.horizon.sunElevation, -10.f, 10.f),
+											std::clamp(fogSettings.lowSun.sunElevation,   10.f, 30.f),
+											std::clamp(fogSettings.highSun.sunElevation,  30.f, 90.f) };
+
+	// Below the first and above the last key, that key is used as is. Between two keys only their blend factor is in (0, 1)
+	HeightFogKey key = *keys[0];
+	for (Uint32 keyIdx = 1u; keyIdx < std::size(keys); ++keyIdx)
+	{
+		const HeightFogKey& next = *keys[keyIdx];
+		const Real32 x = std::clamp((sunElevation - keyElevations[keyIdx - 1u]) / std::max(keyElevations[keyIdx] - keyElevations[keyIdx - 1u], 0.001f), 0.f, 1.f);
+		const Real32 t = x * x * (3.f - 2.f * x);
+		key.densityScale     += (next.densityScale - key.densityScale) * t;
+		key.extinction       += (next.extinction - key.extinction) * t;
+		key.albedo           += (next.albedo - key.albedo) * t;
+		key.heightAbsorption += (next.heightAbsorption - key.heightAbsorption) * t;
+		key.phaseAnisotropy  += (next.phaseAnisotropy - key.phaseAnisotropy) * t;
+	}
+
+	const math::Vector3f extinction = key.extinction.cwiseMax(0.001f);
+	const Real32 greyExtinction = static_cast<Real32>(extinction.cast<Real64>().mean());
+
 	HeightFogParams heightFogParams;
-	heightFogParams.density              = fogSettings.globalDensity;
-	heightFogParams.extinction           = fogSettings.extinction;
-	heightFogParams.albedo               = fogSettings.albedo;
+	heightFogParams.density              = fogSettings.globalDensity * key.densityScale;
+	heightFogParams.extinction           = greyExtinction;
+	heightFogParams.extinctionTint       = extinction / greyExtinction;
+	heightFogParams.albedo               = key.albedo;
 	heightFogParams.heightFalloff        = fogSettings.heightFalloff;
-	heightFogParams.absorptionPercentage = fogSettings.heightAbsorption;
+	heightFogParams.absorptionPercentage = key.heightAbsorption;
+	heightFogParams.phaseAnisotropy      = key.phaseAnisotropy;
 	return heightFogParams;
 }
 
@@ -486,13 +514,15 @@ void ParticipatingMediaViewRenderSystem::RenderParticipatingMedia(rg::RenderGrap
 	m_volumetricFogParams.nearPlane                         = renderView.GetNearPlane();
 	m_volumetricFogParams.farPlane                          = fogSettings.farPlane;
 
-	participating_media::Render(graphBuilder, rendererInterface, renderScene, viewSpec, m_volumetricFogParams, fogRenderingParams);
+	const HeightFogParams heightFogParams = GetHeightFogParams();
+
+	participating_media::Render(graphBuilder, heightFogParams, m_volumetricFogParams, fogRenderingParams);
 
 	shadow_term::Render(graphBuilder, rendererInterface, renderScene, viewSpec, m_volumetricFogParams, fogRenderingParams);
 
 	in_scattering::Render(graphBuilder, rendererInterface, renderScene, viewSpec, m_volumetricFogParams, fogRenderingParams);
 
-	integrate_in_scattering::Render(graphBuilder, m_volumetricFogParams, fogRenderingParams, fogSettings.enableBlur ? fogSettings.blurKernelSize : 0u);
+	integrate_in_scattering::Render(graphBuilder, heightFogParams, m_volumetricFogParams, fogRenderingParams, fogSettings.enableBlur ? fogSettings.blurKernelSize : 0u);
 
 	{
 		RenderViewEntryDelegates::RenderAerialPerspectiveData apData;

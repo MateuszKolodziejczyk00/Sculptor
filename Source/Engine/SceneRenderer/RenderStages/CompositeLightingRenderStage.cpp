@@ -25,6 +25,7 @@ BEGIN_SHADER_STRUCT(CompositeAtmosphereConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector3f>,         transmittanceLUT)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector3f>,         skyViewLUT)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector4f>,         aerialPerspective)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector3f>,         aerialPerspectiveTransmittance)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>,         volumetricClouds)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>,         cirrusClouds)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,                 volumetricCloudsDepth)
@@ -35,6 +36,7 @@ BEGIN_SHADER_STRUCT(CompositeFogConstants)
 	SHADER_STRUCT_FIELD(math::Vector3f,                    fogResolution)
 	SHADER_STRUCT_FIELD(Real32,                            fogNearPlane)
 	SHADER_STRUCT_FIELD(Real32,                            fogFarPlane)
+	SHADER_STRUCT_FIELD(math::Vector3f,                    extinctionTint)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector4f>, integratedInScatteringTexture)
 END_SHADER_STRUCT();
 
@@ -119,6 +121,7 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 		fogConstants.fogResolution                 = fogParams.volumetricFogResolution.cast<Real32>();
 		fogConstants.fogNearPlane                  = fogParams.nearPlane;
 		fogConstants.fogFarPlane                   = fogParams.farPlane;
+		fogConstants.extinctionTint                = participatingMediaSystem->GetHeightFogParams().extinctionTint;
 		fogConstants.integratedInScatteringTexture = fogParams.integratedInScatteringTextureView;
 
 		shaderConstants.fogParams = graphBuilder.CreateGPUData(fogConstants);
@@ -135,7 +138,8 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 		atmosphereConstants.directionalLights     = atmosphereContext.directionalLightsBuffer->GetFullView();
 		atmosphereConstants.transmittanceLUT      = atmosphereContext.transmittanceLUT;
 		atmosphereConstants.skyViewLUT            = viewContext.skyViewLUT;
-		atmosphereConstants.aerialPerspective     = viewContext.aerialPerspective;
+		atmosphereConstants.aerialPerspective              = viewContext.aerialPerspective;
+		atmosphereConstants.aerialPerspectiveTransmittance = viewContext.aerialPerspectiveTransmittance;
 
 		if (viewContext.volumetricClouds.IsValid())
 		{

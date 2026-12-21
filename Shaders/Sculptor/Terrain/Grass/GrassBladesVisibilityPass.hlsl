@@ -8,8 +8,13 @@
 #include "Terrain/Grass/GrassGeometry.hlsli"
 
 
-#define GRASS_VISIBILITY_MS_GROUP_SIZE 64u
-#define GRASS_BLADES_PER_GROUP         9u
+#if GRASS_BLADES_LOD == 0
+#define GRASS_BLADES_PER_GROUP  16u
+#define GRASS_THREADS_PER_BLADE 2u
+#else
+#define GRASS_BLADES_PER_GROUP  32u
+#define GRASS_THREADS_PER_BLADE 1u
+#endif
 
 
 struct MeshVertex
@@ -32,7 +37,7 @@ struct MeshShaderInput
 
 
 [outputtopology("triangle")]
-[numthreads(GRASS_VISIBILITY_MS_GROUP_SIZE, 1, 1)]
+[numthreads(GRASS_BLADES_PER_GROUP * GRASS_THREADS_PER_BLADE, 1, 1)]
 void GrassBladesVisibilityPassMS(in MeshShaderInput input,
 								 out vertices MeshVertex outVertices[GRASS_BLADES_PER_GROUP * GRASS_BLADE_VERTICES_NUM],
 								 out indices uint3 outTriangles[GRASS_BLADES_PER_GROUP * GRASS_BLADE_TRIANGLES_NUM],
@@ -46,27 +51,32 @@ void GrassBladesVisibilityPassMS(in MeshShaderInput input,
 
 	SetMeshOutputCounts(verticesNum, trianglesNum);
 
-	for (uint vertexIdx = input.localID; vertexIdx < verticesNum; vertexIdx += GRASS_VISIBILITY_MS_GROUP_SIZE)
-	{
-		const uint bladeLocalIdx       = vertexIdx / GRASS_BLADE_VERTICES_NUM;
-		const uint bladeVertexIdx      = vertexIdx % GRASS_BLADE_VERTICES_NUM;
-		const uint bladeIdx            = firstBladeIdx + bladeLocalIdx;
-		const GrassBladeDef bladeDef   = PARAMS_GRASS_BLADES_VISIBILITY_PASS->bladeDefsLODs[GRASS_BLADES_LOD].Load(bladeIdx);
-		GrassVertexProcessor vertexProcessor = GrassVertexProcessor::Create(bladeDef);
-		const float3 vertexLocationWS  = vertexProcessor.GetVertexLocation(bladeVertexIdx);
+	const uint localBladeIdx  = input.localID / GRASS_THREADS_PER_BLADE;
+	const uint bladeThreadIdx = input.localID % GRASS_THREADS_PER_BLADE;
 
-		outVertices[vertexIdx].clipSpace = mul(VIEW->sceneView.viewProjectionMatrix, float4(vertexLocationWS, 1.f));
+	if (localBladeIdx >= bladesInGroup)
+	{
+		return;
 	}
 
-	for (uint triangleIdx = input.localID; triangleIdx < trianglesNum; triangleIdx += GRASS_VISIBILITY_MS_GROUP_SIZE)
-	{
-		const uint bladeLocalIdx         = triangleIdx / GRASS_BLADE_TRIANGLES_NUM;
-		const uint bladeTriangleIdx      = triangleIdx % GRASS_BLADE_TRIANGLES_NUM;
-		const uint bladeIdx              = firstBladeIdx + bladeLocalIdx;
-		const uint vertexOffset          = bladeLocalIdx * GRASS_BLADE_VERTICES_NUM;
+	const uint bladeIdx       = firstBladeIdx + localBladeIdx;
+	const uint vertexOffset   = localBladeIdx * GRASS_BLADE_VERTICES_NUM;
+	const uint triangleOffset = localBladeIdx * GRASS_BLADE_TRIANGLES_NUM;
 
-		outTriangles[triangleIdx] = LoadGrassBladeTriangleIndices(bladeTriangleIdx) + vertexOffset;
-		outPrimitives[triangleIdx].packedVisibilityInfo = PackGrassVisibilityInfo(bladeIdx, bladeTriangleIdx, GRASS_BLADES_LOD);
+	const GrassBladeDef bladeDef = PARAMS_GRASS_BLADES_VISIBILITY_PASS->bladeDefsLODs[GRASS_BLADES_LOD].Load(bladeIdx);
+	GrassVertexProcessor vertexProcessor = GrassVertexProcessor::Create(bladeDef);
+
+	for (uint bladeVertexIdx = bladeThreadIdx; bladeVertexIdx < GRASS_BLADE_VERTICES_NUM; bladeVertexIdx += GRASS_THREADS_PER_BLADE)
+	{
+		const float3 vertexLocationWS = vertexProcessor.GetVertexLocation(bladeVertexIdx);
+
+		outVertices[vertexOffset + bladeVertexIdx].clipSpace = mul(VIEW->sceneView.viewProjectionMatrix, float4(vertexLocationWS, 1.f));
+	}
+
+	for (uint bladeTriangleIdx = bladeThreadIdx; bladeTriangleIdx < GRASS_BLADE_TRIANGLES_NUM; bladeTriangleIdx += GRASS_THREADS_PER_BLADE)
+	{
+		outTriangles[triangleOffset + bladeTriangleIdx] = LoadGrassBladeTriangleIndices(bladeTriangleIdx) + vertexOffset;
+		outPrimitives[triangleOffset + bladeTriangleIdx].packedVisibilityInfo = PackGrassVisibilityInfo(bladeIdx, bladeTriangleIdx, GRASS_BLADES_LOD);
 	}
 }
 

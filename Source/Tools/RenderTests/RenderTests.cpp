@@ -339,7 +339,6 @@ void SceneTest::InitializeScene()
 		directionalLightData.direction              = m_definition.sun.direction.normalized();
 		directionalLightData.lightConeAngle         = 0.0046f;
 		directionalLightData.sunDiskAngleMultiplier = 3.8f;
-		directionalLightData.sunDiskEC              = 11.4f;
 		m_world->GetRenderScene()->lighting.SetDirectionalLight(directionalLightData);
 	}
 

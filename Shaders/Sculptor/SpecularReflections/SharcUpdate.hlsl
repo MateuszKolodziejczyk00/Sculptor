@@ -70,7 +70,7 @@ float3 ShadeMissRay(in float3 rayOrigin, in float3 rayDirection)
 	const CloudscapeSample cloudscapeSample = SampleHighResCloudscape(rayDirection);
 	luminance = cloudscapeSample.inScattering + luminance * cloudscapeSample.transmittance;
 
-	const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, rayOrigin, rayOrigin + rayDirection * missRayLength);
+	const float3 fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, rayOrigin, rayOrigin + rayDirection * missRayLength);
 	luminance *= fogTransmittance;
 
 	return luminance;
@@ -210,7 +210,7 @@ void SharcUpdateRTG()
 			}
 			else
 			{
-				worldLocation += max(sample.direction * ssResult.unoccludedDist * 0.9f, 0.02f);
+				worldLocation += sample.direction * max(ssResult.unoccludedDist * 0.9f, 0.02f);
 			}
 		}
 

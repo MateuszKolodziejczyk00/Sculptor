@@ -36,7 +36,7 @@ void RenderHeightFogInScatteringLUTCS(CS_INPUT input)
 	const float phaseFunction = 1.f / (4.f * PI); // For now assume isotropic scattering
 
 	float3 integratedScattering   = 0.f;
-	float integratedTransmittance = 1.f;
+	float3 integratedTransmittance = 1.f;
 
 	CONSTS->rwHeightFogInScatteringLUT[uint3(pixel, 0u)] = 0.f;
 
@@ -51,10 +51,10 @@ void RenderHeightFogInScatteringLUTCS(CS_INPUT input)
 
 			const float4 fogScatteringExtinction = ComputeScatteringAndExtinction(CONSTS->heightFogParams.albedo, CONSTS->heightFogParams.extinction, density);
 
-			const float3 inScattering = phaseFunction * fogScatteringExtinction.rgb;
-			const float extinction = max(fogScatteringExtinction.w, 0.0001f);
+			const float3 inScattering = phaseFunction * fogScatteringExtinction.rgb * CONSTS->heightFogParams.extinctionTint;
+			const float3 extinction = max(fogScatteringExtinction.w * CONSTS->heightFogParams.extinctionTint, 0.0001f);
 
-			const float transmittance = exp(-extinction * stepSize);
+			const float3 transmittance = exp(-extinction * stepSize);
 
 			integratedScattering    += integratedTransmittance * inScattering * (1.f - transmittance) / extinction;
 			integratedTransmittance *= transmittance;

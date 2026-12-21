@@ -196,6 +196,7 @@ BEGIN_SHADER_STRUCT(RenderAerialPerspectiveConstants)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<Real32>,                    dirLightShadowTerm)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture3D<math::Vector3f>,            indirectInScatteringTexture)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>,            rwAerialPerspective)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture3D<math::Vector4f>,            rwAerialPerspectiveTransmittance)
 END_SHADER_STRUCT();
 
 
@@ -206,7 +207,7 @@ static rdr::PipelineStateID CompileRenderAerialPerspectivePipeline()
 }
 
 
-static rg::RGTextureViewHandle RenderAerialPerspective(rg::RenderGraphBuilder& graphBuilder, ViewRenderingSpec& viewSpec, const AtmosphereRenderSystem& atmosphereSystem, const RenderViewEntryDelegates::RenderAerialPerspectiveData& apData)
+static void RenderAerialPerspective(rg::RenderGraphBuilder& graphBuilder, ViewRenderingSpec& viewSpec, const AtmosphereRenderSystem& atmosphereSystem, const RenderViewEntryDelegates::RenderAerialPerspectiveData& apData)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -216,6 +217,7 @@ static rg::RGTextureViewHandle RenderAerialPerspective(rg::RenderGraphBuilder& g
 	const math::Vector3u apRes = atmosphereParams.aerialPerspectiveParams.resolution;
 
 	const rg::RGTextureViewHandle aerialPerspective = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Aerial Perspective"), rg::TextureDef(apRes, rhi::EFragmentFormat::RGBA16_S_Float));
+	const rg::RGTextureViewHandle aerialPerspectiveTransmittance = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Aerial Perspective Transmittance"), rg::TextureDef(apRes, rhi::EFragmentFormat::RGBA16_UN_Float));
 
 	static const rdr::PipelineStateID pipeline = CompileRenderAerialPerspectivePipeline();
 
@@ -227,14 +229,17 @@ static rg::RGTextureViewHandle RenderAerialPerspective(rg::RenderGraphBuilder& g
 	shaderConstants.transmittanceLUT            = atmosphere.transmittanceLUT;
 	shaderConstants.dirLightShadowTerm          = apData.fogParams->directionalLightShadowTerm;
 	shaderConstants.indirectInScatteringTexture = apData.fogParams->indirectInScatteringTextureView;
-	shaderConstants.rwAerialPerspective         = aerialPerspective;
+	shaderConstants.rwAerialPerspective              = aerialPerspective;
+	shaderConstants.rwAerialPerspectiveTransmittance = aerialPerspectiveTransmittance;
 
 	graphBuilder.Dispatch(RG_DEBUG_NAME("Render Aerial Perspective"),
 						  pipeline,
 						  math::Vector2u(apRes.x(), apRes.y()),
 						  rg::ShaderParams(shaderConstants));
 
-	return aerialPerspective;
+	ShadingViewContext& shadingViewContext = viewSpec.GetShadingViewContext();
+	shadingViewContext.aerialPerspective              = aerialPerspective;
+	shadingViewContext.aerialPerspectiveTransmittance = aerialPerspectiveTransmittance;
 }
 
 } // aerial_perspective
@@ -388,9 +393,7 @@ void AtmosphereRenderSystem::RenderAerialPerspective(rg::RenderGraphBuilder& gra
 
 	const RenderViewEntryDelegates::RenderAerialPerspectiveData& apData = context.Get<RenderViewEntryDelegates::RenderAerialPerspectiveData>();
 
-	ShadingViewContext& shadingViewContext = viewSpec.GetShadingViewContext();
-
-	shadingViewContext.aerialPerspective = aerial_perspective::RenderAerialPerspective(graphBuilder, viewSpec, *this, apData);
+	aerial_perspective::RenderAerialPerspective(graphBuilder, viewSpec, *this, apData);
 }
 
 void AtmosphereRenderSystem::InitializeResources()

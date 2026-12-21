@@ -9,6 +9,7 @@
 #define IDX_NONE_8  0xff
 
 #define FLOAT_MAX 3.402823466e+38
+#define HALF_MAX 65504.f
 
 #define PI 3.14159265359
 #define INV_PI 0.31830988618
@@ -267,6 +268,17 @@ bool IsNearlyZero(in float value, in float epsilon = 0.000001f)
 bool AreNearlyEqual(in float a, in float b, in float epsilon = 0.000001f)
 {
 	return abs(a - b) < epsilon;
+}
+
+bool3 AreNearlyEqual(in float3 a, in float3 b, in float epsilon = 0.000001f)
+{
+	return abs(a - b) < epsilon;
+}
+
+// Keeps value finite when stored as half float
+float3 ClampToHalf(float3 val)
+{
+	return min(val, HALF_MAX);
 }
 
 

@@ -573,16 +573,17 @@ END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(PTGIConstants)
-	SHADER_STRUCT_FIELD(Uint32,                            seed)
-	SHADER_STRUCT_FIELD(Real32,                            resolutionScale)
-	SHADER_STRUCT_FIELD(HeightFogParams,                   heightFog)
-	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector3f>, skyViewLUT)
-	SHADER_STRUCT_FIELD(rdr::GPUPtr<AtmosphereParams>,     atmosphereParams)
-	SHADER_STRUCT_FIELD(GPUGBuffer,                        gpuGBuffer)
-	SHADER_STRUCT_FIELD(SSTracerData,                      ssrTracer)
-	SHADER_STRUCT_FIELD(Real32,                            ssrTraceLength)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector3f>, rwLuminance)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, rwSpecularHitDist)
+	SHADER_STRUCT_FIELD(Uint32,                                     seed)
+	SHADER_STRUCT_FIELD(Real32,                                     resolutionScale)
+	SHADER_STRUCT_FIELD(HeightFogParams,                            heightFog)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector3f>,          skyViewLUT)
+	SHADER_STRUCT_FIELD(rdr::GPUPtr<AtmosphereParams>,              atmosphereParams)
+	SHADER_STRUCT_FIELD(GPUGBuffer,                                 gpuGBuffer)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>,                  occlusionTexture)
+	SHADER_STRUCT_FIELD(SSTracerData,                               ssrTracer)
+	SHADER_STRUCT_FIELD(Real32,                                     ssrTraceLength)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector3f>,          rwLuminance)
+	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>,          rwSpecularHitDist)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<math::Vector2u>,      rwFogSamples) // packed pixel, scattering distance
 	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<PTGIFogIndirectArgs>, rwFogIndirectArgs)
 END_SHADER_STRUCT();
@@ -649,6 +650,7 @@ static void Render(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInte
 	shaderConstants.skyViewLUT         = viewContext.skyViewLUT;
 	shaderConstants.atmosphereParams   = atmosphereContext.atmosphereParams;
 	shaderConstants.gpuGBuffer         = viewContext.gBuffer.GetGPUGBuffer(viewContext.depth);
+	shaderConstants.occlusionTexture   = viewContext.gBuffer[GBuffer::Texture::Occlusion];
 	shaderConstants.ssrTracer          = CreateScreenSpaceTracerData(viewContext.linearDepth, settings.reflections.ssrtSteps);
 	shaderConstants.ssrTraceLength     = settings.reflections.ssrtTraceLength;
 	shaderConstants.rwLuminance        = viewContext.luminance;

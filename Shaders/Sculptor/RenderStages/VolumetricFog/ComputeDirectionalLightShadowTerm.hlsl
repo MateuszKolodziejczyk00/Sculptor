@@ -28,14 +28,7 @@ float ComputeShadowTerm(in float3 worldLocation, in float3 toView, in float3 fro
 		return 0.f;
 	}
 
-	const DirectionalLightGPUData directionalLight = SCENE->lights.directionalLights[0];
-
-	float visibility = WSC().SampleShadows(worldLocation);
-
-	const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, worldLocation, worldLocation - directionalLight.direction * 1500.f);
-	visibility *= fogTransmittance;
-
-	return visibility;
+	return WSC().SampleShadows(worldLocation);
 }
 
 

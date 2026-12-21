@@ -7,8 +7,9 @@
 [[shader_struct(HeightFogParams)]]
 
 
-static const float HEIGHT_FOG_MAX_HEIGHT             = 1330.f; // Maximum height for height-based fog, in meters
+static const float HEIGHT_FOG_MAX_HEIGHT                = 1330.f; // Maximum height for height-based fog, in meters
 static const float HEIGHT_FOG_IN_SCATTERING_LUT_MAX_DST = 2000.f;
+static const float HEIGHT_FOG_SUN_PATH_LENGTH           = 30000.f;
 // Must match depth of the LUT created in VolumetricCloudsRenderer.cpp
 static const uint  HEIGHT_FOG_IN_SCATTERING_LUT_SLICES  = 32u;
 
@@ -59,7 +60,7 @@ float SampleFogScatteringDistance(in HeightFogParams fogParams, in float3 rayOri
 }
 
 
-float EvaluateHeightBasedTransmittanceForSegment(in HeightFogParams fogParams, in float3 start, in float3 end)
+float EvaluateHeightFogOpticalDepthForSegment(in HeightFogParams fogParams, in float3 start, in float3 end)
 {
 	float3 segment = end - start;
 	float segmentLenth = length(segment);
@@ -72,7 +73,7 @@ float EvaluateHeightBasedTransmittanceForSegment(in HeightFogParams fogParams, i
 
 	if(start.z > HEIGHT_FOG_MAX_HEIGHT)
 	{
-		return 1.f; // full transmittance if both points are above the maximum height
+		return 0.f; // no fog if both points are above the maximum height
 	}
 
 	ClipVolumetricFogSegmentEndLocation(start, end, segment, segmentLenth);
@@ -109,8 +110,21 @@ float EvaluateHeightBasedTransmittanceForSegment(in HeightFogParams fogParams, i
 		opticalDepth = exp(-falloff * z0) * density * extinction * segmentLenth;
 	}
 
-	const float transmittance = exp(-max(fogParams.absorptionPercentage * opticalDepth, 1e-6f));
-	return transmittance;
+	return max(fogParams.absorptionPercentage * opticalDepth, 1e-6f);
+}
+
+
+float3 EvaluateHeightBasedTransmittanceForSegment(in HeightFogParams fogParams, in float3 start, in float3 end)
+{
+	return exp(-EvaluateHeightFogOpticalDepthForSegment(fogParams, start, end) * fogParams.extinctionTint);
+}
+
+
+float3 EvaluateHeightFogSunTransmittance(in HeightFogParams fogParams, in float3 location, in float3 toSun)
+{
+	// A path going deep below the ground overflows the fog density integral
+	const float3 toSunAboveHorizon = float3(toSun.xy, max(toSun.z, 0.f));
+	return EvaluateHeightBasedTransmittanceForSegment(fogParams, location, location + toSunAboveHorizon * HEIGHT_FOG_SUN_PATH_LENGTH);
 }
 
 

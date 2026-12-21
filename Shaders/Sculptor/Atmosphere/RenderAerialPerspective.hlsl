@@ -74,8 +74,9 @@ void RenderAerialPerspectiveCS(CS_INPUT input)
         {
             shadowTerm = SampleCloudsTransmittance(worldLocation);
         }
+        const float3 fogTransmittance = EvaluateHeightFogSunTransmittance(SCENE->lights.heightFog, worldLocation, toLightDir);
         const float3 lightTransmittance = GetTransmittanceFromLUT(atmosphere, CONSTS->transmittanceLUT, BindlessSamplers::LinearClampEdge(), atmosphereLocation, toLightDir);
-        const float3 directLight = lightTransmittance * shadowTerm;
+        const float3 directLight = lightTransmittance * fogTransmittance * shadowTerm;
 
         const float3 rayleighScattering = scatteringValues.rayleighScattering * rayleighPhaseValue * directLight;
         const float3 mieScattering      = scatteringValues.mieScattering * miePhaseValue * directLight;
@@ -96,7 +97,8 @@ void RenderAerialPerspectiveCS(CS_INPUT input)
         const float3 deltaInScatteredLight = (scatteringIntegral * dirLight.outerSpaceIlluminance + giScatteringIntegral) * previousTransmittance;
         const float3 integratedInScattering = accumulatedInScattering + WavePrefixSum(deltaInScatteredLight) + deltaInScatteredLight;
 
-        CONSTS->rwAerialPerspective[coords] = float4(LuminanceToExposedLuminance(integratedInScattering), dot(transmittance, 0.333f));
+        CONSTS->rwAerialPerspective[coords]              = float4(LuminanceToExposedLuminance(integratedInScattering), 0.f);
+        CONSTS->rwAerialPerspectiveTransmittance[coords] = float4(transmittance, 0.f);
 
         accumulatedTranmittance = WaveReadLaneAt(transmittance, WaveGetLaneCount() - 1u);
         accumulatedInScattering = WaveReadLaneAt(integratedInScattering, WaveGetLaneCount() - 1u);

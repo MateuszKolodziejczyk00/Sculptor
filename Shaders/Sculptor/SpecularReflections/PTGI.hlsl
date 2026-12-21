@@ -36,6 +36,18 @@ uint GetFogSamplesCapacity()
 }
 
 
+float3 GTAOMultiBounce(in float visibility, float3 albedo)
+{
+	const float3 a =  2.0404f * albedo - 0.3324f;
+	const float3 b = -4.7951f * albedo + 0.6417f;
+	const float3 c =  2.7552f * albedo + 0.6903f;
+
+	const float x = visibility;
+
+	return max(x, ((x *	a + b) * x + c) * x);
+}
+
+
 void EnqueueFogSample(in uint2 pixel, in float3 rayOrigin, in float rayLength, in float random)
 {
 	const float scatteringDistance = SampleFogScatteringDistance(SCENE->lights.heightFog, rayOrigin, rayLength, random);
@@ -150,17 +162,28 @@ void PTGIRTG()
 
 	const BRDFLobes lobes = RTClosure::RTEvaluate(shadedSurface, toView, sample.direction);
 
-	float3 throughput = 0.f;
+	float3 specularThroughput = lobes.specular;
+	float3 diffuseThroughput = lobes.diffuse;
+
 	if (sample.pdf < 0.f)
 	{
-		throughput = lobes.specular;
+		diffuseThroughput = 0.f;
 	}
 	else if (sample.pdf > 0.f)
 	{
-		throughput = (lobes.diffuse + lobes.specular) / sample.pdf;
+		const float rcpPdf = 1.f / sample.pdf;
+
+		specularThroughput *= rcpPdf;
+		diffuseThroughput  *= rcpPdf;
 	}
 
-	throughput /= selectionPdf;
+	const float rcpSelectionPdf = 1.f / selectionPdf;
+	specularThroughput *= rcpSelectionPdf;
+	diffuseThroughput  *= rcpSelectionPdf;
+
+	const float occlusion = CONSTS->occlusionTexture.Load(pixel);
+
+	diffuseThroughput *= GTAOMultiBounce(occlusion, shadedSurface.albedo);
 
 	const SSTraceResult ssResult = TraceScreenSpaceRay<false, 2u>(CONSTS->ssrTracer, VIEW->sceneView, surface.uv, surface.depth, sample.direction, CONSTS->ssrTraceLength, rng.Next());
 
@@ -217,6 +240,8 @@ void PTGIRTG()
 		RngState fogRng = RngState::Create(pixel, CONSTS->seed + 1u);
 		EnqueueFogSample(pixel, surface.location, hitDistance, fogRng.Next());
 	}
+
+	const float3 throughput = specularThroughput + diffuseThroughput;
 
 	CONSTS->rwLuminance[pixel]       = CONSTS->rwLuminance[pixel] + LuminanceToExposedLuminance(throughput * incomingLuminance);
 	CONSTS->rwSpecularHitDist[pixel] = float4(0.f, 0.f, 0.f, hitDistance);

@@ -53,11 +53,11 @@ void CalcReflectedLuminance<TLightingAccumulator : ILightingAccumulator>(in Shad
 
 				if(visibility > 0.f)
 				{
-					const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, geometry.location, geometry.location - directionalLight.direction * 1500.f);
+					const float3 fogTransmittance = EvaluateHeightFogSunTransmittance(SCENE->lights.heightFog, geometry.location, -directionalLight.direction);
 
 					const DiskLightShape sunShape = { -directionalLight.direction, directionalLight.sunShadingDiskCos, directionalLight.sunShadingDiskSin };
 
-					const float attenuation = fogTransmittance * visibility;
+					const float3 attenuation = fogTransmittance * visibility;
 					const LightingContribution shadingRes = OpaqueClosure::EvaluateContribution<false, DiskLightShape>(surface, viewDir, sunShape, illuminance) * attenuation;
 					accumulator.Accumulate(shadingRes);
 				}
@@ -209,7 +209,8 @@ float3 ComputeDirectionalLightsInScattering(in InScatteringParams params)
 
 		if(params.directionalLightShadowTerm > 0.f)
 		{
-			inScattering += params.directionalLightShadowTerm * PhaseFunction(params.toViewNormal, directionalLight.direction, params.phaseFunctionAnisotrophy) * illuminance;
+			const float3 fogTransmittance = EvaluateHeightFogSunTransmittance(SCENE->lights.heightFog, params.worldLocation, -directionalLight.direction);
+			inScattering += params.directionalLightShadowTerm * fogTransmittance * PhaseFunction(params.toViewNormal, directionalLight.direction, params.phaseFunctionAnisotrophy) * illuminance;
 		}
 	}
 
@@ -317,7 +318,7 @@ float3 CalcReflectedLuminance_Direct(in ShadedSurface surface, in SurfaceGeometr
 				lightIlluminance *= SampleCloudsTransmittance(geometry.location);
 			}
 
-			const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, geometry.location, geometry.location - directionalLight.direction * 1500.f);
+			const float3 fogTransmittance = EvaluateHeightFogSunTransmittance(SCENE->lights.heightFog, geometry.location, -directionalLight.direction);
 			lightIlluminance *= fogTransmittance;
 
 			if (any(lightIlluminance > 0.f) && dot(-directionalLight.direction, surface.normal) > 0.f)

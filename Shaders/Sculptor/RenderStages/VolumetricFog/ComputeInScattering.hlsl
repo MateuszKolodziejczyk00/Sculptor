@@ -48,7 +48,7 @@ void ComputeInScatteringCS(CS_INPUT input)
 		inScatteringParams.linearDepth                = fogFroxelLinearDepth;
 		inScatteringParams.worldLocation              = fogFroxelWorldLocation;
 		inScatteringParams.toViewNormal               = normalize(VIEW->sceneView.viewLocation - fogFroxelWorldLocation);
-		inScatteringParams.phaseFunctionAnisotrophy   = CONSTS->paseFunctionAnisotrophy;
+		inScatteringParams.phaseFunctionAnisotrophy   = SCENE->lights.heightFog.phaseAnisotropy;
 		inScatteringParams.inScatteringColor          = scatteringExtinction.rgb;
 		inScatteringParams.froxelDepthRange           = fogFroxelLinearDepth - prevFogFroxelLinearDepth;
 		inScatteringParams.directionalLightShadowTerm = CONSTS->directionalLightShadowTerm.Load(uint4(input.globalID, 0u)).r;

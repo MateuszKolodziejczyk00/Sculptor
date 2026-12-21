@@ -20,11 +20,11 @@ enum class ELocalLightFlags : Uint32
 
 BEGIN_SHADER_STRUCT(DirectionalLightGPUData)
 	SHADER_STRUCT_FIELD(math::Vector3f, illuminance) // Lux
-	SHADER_STRUCT_FIELD(Real32,         sunDiskEC)
+	SHADER_STRUCT_FIELD(Real32,         sunDiskLuminanceScale) // 1 / disk solid angle
 	SHADER_STRUCT_FIELD(math::Vector3f, direction)
 	SHADER_STRUCT_FIELD(Real32,         sunShadingDiskCos)
 	SHADER_STRUCT_FIELD(Real32,         sunShadingDiskSin)
-	SHADER_STRUCT_FIELD(Real32,         sunDiskMinCosAngle)
+	SHADER_STRUCT_FIELD(Real32,         sunDiskCos)
 	SHADER_STRUCT_FIELD(math::Vector3f, outerSpaceIlluminance) // Lux
 	SHADER_STRUCT_FIELD(Uint32,         firstShadowCascadeIdx)
 	SHADER_STRUCT_FIELD(Uint32,         shadowCascadesNum)
@@ -81,7 +81,6 @@ struct DirectionalLightData
 
 	// Multiplier applied only for visible sun disk
 	Real32 sunDiskAngleMultiplier = 1.f;
-	Real32 sunDiskEC              = 0.f;
 };
 
 
@@ -133,8 +132,13 @@ public:
 		gpuData.direction             = lightData.direction;
 		gpuData.sunShadingDiskCos     = std::cos(lightData.lightConeAngle);
 		gpuData.sunShadingDiskSin     = std::sin(lightData.lightConeAngle);
-		gpuData.sunDiskEC             = lightData.sunDiskEC;
-		gpuData.sunDiskMinCosAngle    = lightData.lightConeAngle * lightData.sunDiskAngleMultiplier;
+		const Real32 sunDiskAngle = lightData.lightConeAngle * lightData.sunDiskAngleMultiplier;
+		SPT_CHECK(sunDiskAngle > 0.f);
+		// Solid angle of the disc is 2pi * (1 - cos(angle)) = 4pi * sin^2(angle / 2). The second form keeps float precision for tiny angles
+		const Real32 sunDiskHalfAngleSin = std::sin(0.5f * sunDiskAngle);
+		const Real32 sunDiskSolidAngle   = 4.f * math::Pi<Real32> * sunDiskHalfAngleSin * sunDiskHalfAngleSin;
+		gpuData.sunDiskCos            = std::cos(sunDiskAngle);
+		gpuData.sunDiskLuminanceScale = 1.f / sunDiskSolidAngle; // Disc luminance = illuminance / solid angle
 		return gpuData;
 	}
 

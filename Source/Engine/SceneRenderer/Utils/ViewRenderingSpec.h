@@ -220,6 +220,7 @@ struct ShadingViewContext
 	rg::RGTextureViewHandle skyProbe;
 
 	rg::RGTextureViewHandle aerialPerspective;
+	rg::RGTextureViewHandle aerialPerspectiveTransmittance;
 
 	rg::RGTextureViewHandle cirrusClouds;
 

@@ -43,7 +43,7 @@ public:
 
 	HeightFogParams GetHeightFogParams() const;
 
-	static HeightFogParams CreateHeightFogParams(const struct HeightFogSettings& fogSettings);
+	static HeightFogParams CreateHeightFogParams(const struct HeightFogSettings& fogSettings, const math::Vector3f& sunDirection);
 
 private:
 
@@ -54,6 +54,8 @@ private:
 	VolumetricFogParams m_volumetricFogParams;
 
 	const struct HeightFogSettings* m_sceneFogSettings = nullptr;
+
+	math::Vector3f m_sunDirection = -math::Vector3f::UnitZ();
 };
 
 } // spt::rsc

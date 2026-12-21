@@ -53,7 +53,7 @@ float3 ComputeAtmosphereLuminance(in uint2 coords, in float2 uv, in float2 pixel
 		const float3 lightDirection = -directionalLight.direction;	
 
 		const float rayLightDot    = dot(rayDirection, lightDirection);
-		const float minRayLightDot = cos(directionalLight.sunDiskMinCosAngle);
+		const float minRayLightDot = directionalLight.sunDiskCos;
 
 		if (rayLightDot > minRayLightDot)
 		{
@@ -69,7 +69,7 @@ float3 ComputeAtmosphereLuminance(in uint2 coords, in float2 uv, in float2 pixel
 			const float edgeSin     = sqrt(1.f - Pow2(minRayLightDot));
 			const float centerToEdge = rayLightSin / edgeSin;
 
-			sunLuminance += ComputeSunDiskColorFactor(centerToEdge) * transmittance * ComputeLuminanceFromEC(directionalLight.sunDiskEC);
+			sunLuminance += ComputeSunDiskColorFactor(centerToEdge) * transmittance * directionalLight.outerSpaceIlluminance * directionalLight.sunDiskLuminanceScale;
 		}
 	}
 
@@ -80,7 +80,7 @@ float3 ComputeAtmosphereLuminance(in uint2 coords, in float2 uv, in float2 pixel
 struct IntegratedAerialPerspective
 {
 	float3 inScattering;
-	float transmittance;
+	float3 transmittance;
 };
 
 #define AP_TRICUBIC 1
@@ -89,14 +89,17 @@ IntegratedAerialPerspective SampleAerialPerspective(in float2 uv, in float linea
 {
 	const float apDepth = ComputeAPDepth(CONSTS->atmosphereParams->atmosphereParams->aerialPerspectiveParams, linearDepth);
 #if AP_TRICUBIC
-	const float4 apData = SampleTricubic(CONSTS->atmosphereParams->aerialPerspective, BindlessSamplers::LinearClampEdge(), float3(uv, apDepth), CONSTS->atmosphereParams->atmosphereParams->aerialPerspectiveParams.resolution);
+	const float3 apResolution = CONSTS->atmosphereParams->atmosphereParams->aerialPerspectiveParams.resolution;
+	const float3 inScattering  = SampleTricubic(CONSTS->atmosphereParams->aerialPerspective, BindlessSamplers::LinearClampEdge(), float3(uv, apDepth), apResolution).xyz;
+	const float3 transmittance = SampleTricubic(CONSTS->atmosphereParams->aerialPerspectiveTransmittance, BindlessSamplers::LinearClampEdge(), float3(uv, apDepth), apResolution);
 #else
-	const float4 apData = CONSTS->atmosphereParams->aerialPerspective.SampleLevel(BindlessSamplers::LinearClampEdge(), float3(uv, apDepth), 0.f);
+	const float3 inScattering  = CONSTS->atmosphereParams->aerialPerspective.SampleLevel(BindlessSamplers::LinearClampEdge(), float3(uv, apDepth), 0.f).xyz;
+	const float3 transmittance = CONSTS->atmosphereParams->aerialPerspectiveTransmittance.SampleLevel(BindlessSamplers::LinearClampEdge(), float3(uv, apDepth), 0.f);
 #endif
 
 	IntegratedAerialPerspective ap;
-	ap.inScattering = apData.xyz;
-	ap.transmittance = apData.w;
+	ap.inScattering  = inScattering;
+	ap.transmittance = transmittance;
 
 	return ap;
 }
@@ -106,7 +109,7 @@ IntegratedAerialPerspective SampleAerialPerspective(in float2 uv, in float linea
 struct IntegratedVolumetricFog
 {
 	float3 inScattering;
-	float transmittance;
+	float3 transmittance;
 };
 
 
@@ -125,7 +128,9 @@ IntegratedVolumetricFog SampleInegratedVolumetricFog(in float2 uv, in float line
 
 	IntegratedVolumetricFog result;
 	result.inScattering  = inScatteringTransmittance.rgb;
-	result.transmittance = inScatteringTransmittance.a;
+	// Exact while height fog is the only medium. pow(x, 1) isn't exact, so it would change the image also with grey extinction
+	const float3 tint = CONSTS->fogParams->extinctionTint;
+	result.transmittance = select(AreNearlyEqual(tint, float3(1.f, 1.f, 1.f)), inScatteringTransmittance.a, pow(max(inScatteringTransmittance.a, 0.f), tint));
 
 	return result;
 }
@@ -374,7 +379,8 @@ void CompositeLightingCS(CS_INPUT input)
 	}
 #endif // RT_REFLECTIONS_ENABLED
 
-	luminance = LuminanceToExposedLuminance(luminance);
+	// Physical sun disc can exceed half float range at low EV
+	luminance = ClampToHalf(LuminanceToExposedLuminance(luminance));
 
 	if(!isHelperLane)
 	{

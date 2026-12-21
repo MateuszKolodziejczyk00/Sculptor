@@ -4,6 +4,9 @@
 [[shader_params(GPURenderView, VIEW)]]
 [[shader_params(GenerateGrassBladesDefsConstants, PARAMS_GENERATE_GRASS_BLADES_DEFS_CONSTANTS)]]
 
+// Grass type is picked at random by material weights, so bilinear weights are enough. Bicubic lookup per blade was 3/4 of the pass time
+#define SPT_TERRAIN_MATERIALS_BICUBIC_SAMPLING 0
+
 #include "Terrain/SceneTerrain.hlsli"
 #include "Utils/Random.hlsli"
 #include "Terrain/Grass/GrassGeometry.hlsli"
@@ -85,51 +88,59 @@ uint GetGrassTypeAtLocation(inout RngState rng, in float2 location)
 }
 
 
-void GenerateImpl(int2 coord, uint lod)
-{
-	RngState rng = RngState::Create(coord, 0u);
+#define GRASS_CELL_BLADES_MAX 16u
 
-	const float2 spacing = GRASS_TILE_SIZE / 32.f;
-	const float2 pos2d = (float2(coord) + (float2(rng.Next(), rng.Next()) - 0.5f)) * spacing;
+
+// Blades of a 0.25 m cell in rank order: (0, 0), then the rest of even coords, then the others.
+// Density changes only add or remove the highest ranks, so blades keep their places
+bool GenerateBlade(in int2 cellCoord, in uint cellBladeIdx, in uint lod, out GrassBladeDef outBladeDef)
+{
+	outBladeDef = (GrassBladeDef)0;
+
+	const uint level = cellBladeIdx == 0u ? 0u : (cellBladeIdx < 4u ? 1u : 2u);
+
+	uint2 subCoord = uint2(cellBladeIdx & 1u, (cellBladeIdx >> 1u) & 1u) * 2u;
+	if (level == 2u)
+	{
+		const uint oddGroup = cellBladeIdx >> 2u;
+		subCoord += uint2(oddGroup & 1u, oddGroup >> 1u);
+	}
+
+	const int2 coord = cellCoord * 4 + int2(subCoord);
+
+	RngState rng = RngState::Create(uint2(coord), 0u);
+
+	const float rankMin = level == 0u ? 0.f : (level == 1u ? 1.f / 16.f : 0.25f);
+	const float rankMax = level == 0u ? 1.f / 16.f : (level == 1u ? 0.25f : 1.f);
+	const float rank    = lerp(rankMin, rankMax, rng.Next());
+
+	const float jitterRange = level == 0u ? 4.f : (level == 1u ? 2.f : 1.f);
+
+	const float2 spacing = GRASS_TILE_SIZE / 64.f;
+	const float2 pos2d = (float2(coord) + (float2(rng.Next(), rng.Next()) * jitterRange)) * spacing;
+
+	const float densityAlpha = ComputeGrassDensityAlpha(distance(VIEW->sceneView.viewLocation.xy, pos2d));
+	if (rank >= densityAlpha)
+	{
+		return false;
+	}
 
 	const uint grassType = GetGrassTypeAtLocation(rng, pos2d);
-
 	if (grassType == IDX_NONE_8)
 	{
-		return;
+		return false;
 	}
 
 	const int2 clumpCoord = FindClump(pos2d);
 	const uint2 clumpCoord8 = uint2(clumpCoord + 256 * 256) & 255u;
 
-	GrassBladeDef bladeDef;
-	bladeDef.location    = pos2d;
-	bladeDef.flags       = uint16_t((lod == 0u) ? GRASS_BLADE_FLAGS_NONE : GRASS_BLADE_FLAGS_LOD_1);
-	bladeDef.clumpCoords = uint16_t(clumpCoord8.x | (clumpCoord8.y << 8u));
+	const uint lodFlag = (lod == 0u) ? GRASS_BLADE_FLAGS_NONE : GRASS_BLADE_FLAGS_LOD_1;
 
-	const uint2 activeBallot = WaveActiveBallot(true).xy;
-	const uint outputBladesNum = countbits(activeBallot.x) + countbits(activeBallot.y);
+	outBladeDef.location    = pos2d;
+	outBladeDef.flags       = uint16_t(lodFlag | (uint(rank * GRASS_BLADE_RANK_MAX) << 1u));
+	outBladeDef.clumpCoords = uint16_t(clumpCoord8.x | (clumpCoord8.y << 8u));
 
-	uint offset = 0u;
-	if (WaveIsFirstLane())
-	{
-		offset = PARAMS_GENERATE_GRASS_BLADES_DEFS_CONSTANTS->rwBladesNumLODs[lod].AtomicAdd(0u, outputBladesNum);
-	}
-	offset = WaveReadLaneFirst(offset) + GetCompactedIndex(activeBallot, WaveGetLaneIndex());
-
-	PARAMS_GENERATE_GRASS_BLADES_DEFS_CONSTANTS->rwBladeDefsLODs[lod].Store(offset, bladeDef);
-}
-
-
-bool IsLOD0(int2 tileCoord)
-{
-	const float2 tileCenter = (float2(tileCoord) + 0.5f) * GRASS_TILE_SIZE;
-
-	const float2 viewLocation = VIEW->sceneView.viewLocation.xy;
-
-	const float distance = length(tileCenter - viewLocation);
-
-	return distance < 64.f;
+	return true;
 }
 
 
@@ -153,17 +164,42 @@ void GenerateGrassBladesDefsCS(CS_INPUT input)
 		return;
 	}
 
-	const bool isLod0 = WaveReadLaneFirst(IsLOD0(tileCoord));
-	const uint lod = isLod0 ? 0u : 1u;
+	const float2 tileToView = (float2(tileCoord) + 0.5f) * GRASS_TILE_SIZE - VIEW->sceneView.viewLocation.xy;
+	const float tileDistance = WaveReadLaneFirst(length(tileToView));
 
-	int2 coord = tileCoord * 32 + input.localID.xy * 2;
+	const uint lod = tileDistance < GRASS_LOD0_DISTANCE ? 0u : 1u;
 
-	GenerateImpl(coord, lod);
+	const float tileRadius = GRASS_TILE_SIZE * 0.71f;
+	const float tileMaxDensityAlpha = ComputeGrassDensityAlpha(max(tileDistance - tileRadius, 0.01f));
 
-	if (isLod0)
+	const uint cellBladesNum = tileMaxDensityAlpha > 0.25f ? GRASS_CELL_BLADES_MAX : (tileMaxDensityAlpha > 1.f / 16.f ? 4u : 1u);
+
+	const int2 cellCoord = tileCoord * 16 + int2(input.localID.xy);
+
+	GrassBladeDef bladeDefs[GRASS_CELL_BLADES_MAX];
+	uint bladesNum = 0u;
+
+	for (uint cellBladeIdx = 0u; cellBladeIdx < cellBladesNum; ++cellBladeIdx)
 	{
-		GenerateImpl(coord + uint2(1, 0), lod);
-		GenerateImpl(coord + uint2(0, 1), lod);
-		GenerateImpl(coord + uint2(1, 1), lod);
+		GrassBladeDef bladeDef;
+		if (GenerateBlade(cellCoord, cellBladeIdx, lod, OUT bladeDef))
+		{
+			bladeDefs[bladesNum++] = bladeDef;
+		}
+	}
+
+	const uint waveBladesNum = WaveActiveSum(bladesNum);
+	const uint waveOffset    = WavePrefixSum(bladesNum);
+
+	uint offset = 0u;
+	if (WaveIsFirstLane())
+	{
+		offset = PARAMS_GENERATE_GRASS_BLADES_DEFS_CONSTANTS->rwBladesNumLODs[lod].AtomicAdd(0u, waveBladesNum);
+	}
+	offset = WaveReadLaneFirst(offset) + waveOffset;
+
+	for (uint bladeIdx = 0u; bladeIdx < bladesNum; ++bladeIdx)
+	{
+		PARAMS_GENERATE_GRASS_BLADES_DEFS_CONSTANTS->rwBladeDefsLODs[lod].Store(offset + bladeIdx, bladeDefs[bladeIdx]);
 	}
 }

@@ -116,6 +116,10 @@ GRAPHICS_PSO(GrassBladesVisibilityPassPSO)
 };
 
 
+// Must match GRASS_BLADES_PER_GROUP in GrassBladesVisibilityPass.hlsl
+static constexpr Uint32 grassBladesPerGroupLODs[2] = { 16u, 32u };
+
+
 BEGIN_RG_NODE_PARAMETERS_STRUCT(GrassVisibilityParameters)
 	RG_BUFFER_VIEW(lod0DrawCall, rg::ERGBufferAccess::Read, rhi::EPipelineStage::DrawIndirect)
 	RG_BUFFER_VIEW(lod1DrawCall, rg::ERGBufferAccess::Read, rhi::EPipelineStage::DrawIndirect)
@@ -147,8 +151,8 @@ void RenderGrassVisibility(rg::RenderGraphBuilder& graphBuilder, const GrassVisi
 	renderPassDef.AddColorRenderTarget(visibilityRTDef);
 
 	GrassVisibilityParameters indirectParams;
-	indirectParams.lod0DrawCall = gfx::indirect_utils::CreateIndirectDispatchMeshCommand(graphBuilder, params.grassBlades.lods[0].bladesNum, 9u);
-	indirectParams.lod1DrawCall = gfx::indirect_utils::CreateIndirectDispatchMeshCommand(graphBuilder, params.grassBlades.lods[1].bladesNum, 9u);
+	indirectParams.lod0DrawCall = gfx::indirect_utils::CreateIndirectDispatchMeshCommand(graphBuilder, params.grassBlades.lods[0].bladesNum, grassBladesPerGroupLODs[0]);
+	indirectParams.lod1DrawCall = gfx::indirect_utils::CreateIndirectDispatchMeshCommand(graphBuilder, params.grassBlades.lods[1].bladesNum, grassBladesPerGroupLODs[1]);
 
 	BladeDefsLODs bladeDefsLODs;
 	BladesNumLODs bladesNumLODs;

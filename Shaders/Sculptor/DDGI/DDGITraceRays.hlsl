@@ -90,7 +90,7 @@ void DDGIProbeRaysRTG()
 
 	if (!isBackface)
 	{
-		const float fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, probeWorldLocation, traceEndLocation);
+		const float3 fogTransmittance = EvaluateHeightBasedTransmittanceForSegment(SCENE->lights.heightFog, probeWorldLocation, traceEndLocation);
 		luminance *= fogTransmittance;
 
 		RngState rng = RngState::Create(dispatchIdx, GPUScene().frameIdx);

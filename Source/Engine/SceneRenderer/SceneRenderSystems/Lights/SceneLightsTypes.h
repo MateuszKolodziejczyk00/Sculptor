@@ -41,7 +41,6 @@ END_SHADER_STRUCT();
 
 BEGIN_SHADER_STRUCT(SceneLightsData)
 	SHADER_STRUCT_FIELD(HeightFogParams,                                   heightFog)
-	SHADER_STRUCT_FIELD(Real32,                                            fogPhaseAnisotropy)
 	SHADER_STRUCT_FIELD(Uint32,                                            localLightsNum)
 	SHADER_STRUCT_FIELD(Uint32,                                            directionalLightsNum)
 	SHADER_STRUCT_FIELD(Real32,                                            cloudsAtmosphereCenterZ)
