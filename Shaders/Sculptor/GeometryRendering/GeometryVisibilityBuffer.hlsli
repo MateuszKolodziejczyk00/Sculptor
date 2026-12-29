@@ -28,6 +28,11 @@ void DispatchMeshlet(in MeshletDispatchContext context, out CustomMeshletsData c
 		}
 		visibleMeshletIdx = WaveReadLaneFirst(visibleMeshletIdx) + context.compactedLocalVisibleIdx;
 
+		if (visibleMeshletIdx >= VIS_BUFFER->visibleMeshletsCapacity)
+		{
+			return;
+		}
+
 		GPUVisibleMeshlet visibleMeshletInfo;
 		visibleMeshletInfo.entityPtr          = context.batchElement.entityPtr;
 		visibleMeshletInfo.submeshPtr         = context.batchElement.submeshPtr;
@@ -47,6 +52,9 @@ void DispatchTriangle(in TriangleDispatchContext context, in CustomMeshletsData 
 	// it doesn't necessarily mean that it's processing second meshlet in the submesh, because some previous meshlets might be culled out
 	const uint visibleMeshletIdx = customMeshletsData.firstVisibleMeshletIdx + context.groupID;
 	primData.packedVisibilityInfo = PackGeometryVisibilityInfo(visibleMeshletIdx, context.meshletTriangleIdx);
+#if SPT_MESH_SHADER
+	primData.culled = primData.culled || visibleMeshletIdx >= VIS_BUFFER->visibleMeshletsCapacity;
+#endif // SPT_MESH_SHADER
 }
 
 

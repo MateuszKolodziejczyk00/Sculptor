@@ -50,7 +50,8 @@ private:
 
 	TextureWithHistory m_octahedronNormalsTexture;
 
-	VisPassRenderer m_VisPassRenderer;
+	VisPassRenderer  m_VisPassRenderer;
+	lib::SharedRef<gp::ViewFeedback> m_geometryFeedback = lib::MakeShared<gp::ViewFeedback>();
 };
 
 } // spt::rsc

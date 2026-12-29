@@ -2,6 +2,8 @@
 #include "ImGui/SculptorImGui.h"
 #include "Profiler.h"
 #include "ImGui/DockBuilder.h"
+#include "MemoryTracker.h"
+#include "ThreadContext.h"
 
 namespace spt::prf
 {
@@ -54,10 +56,63 @@ void ProfilerUIView::DrawUI()
 
 	ImGui::Separator();
 
+#if SPT_ENABLE_MEMORY_TRACKING
+	DrawCPUMemoryUI();
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
 	DrawGPUProfilerUI();
 
 	ImGui::End();
 }
+
+#if SPT_ENABLE_MEMORY_TRACKING
+void ProfilerUIView::DrawCPUMemoryUI()
+{
+	SPT_PROFILER_FUNCTION();
+
+	if (!ImGui::CollapsingHeader("CPU Memory"))
+	{
+		return;
+	}
+
+	TCX_SCRATCH_SCOPE();
+
+	const engn::MemoryUsage usage = engn::MemoryTracker::CollectUsage(tcx::Scratch());
+
+	constexpr Real64 bytesToMB = 1.0 / (1024.0 * 1024.0);
+
+	ImGui::Text("Used: %.2f MB, Committed: %.2f MB, Reserved: %.2f MB",
+				usage.usedBytes * bytesToMB,
+				usage.commitedBytes * bytesToMB,
+				usage.reservedBytes * bytesToMB);
+
+	if (ImGui::BeginTable("##CPUMemoryArenas", 5, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
+	{
+		ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+		ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthStretch, 0.12f);
+		ImGui::TableSetupColumn("Used [MB]", ImGuiTableColumnFlags_WidthStretch, 0.16f);
+		ImGui::TableSetupColumn("Committed [MB]", ImGuiTableColumnFlags_WidthStretch, 0.16f);
+		ImGui::TableSetupColumn("Reserved [MB]", ImGuiTableColumnFlags_WidthStretch, 0.16f);
+		ImGui::TableHeadersRow();
+
+		for (const engn::MemoryArenasGroup& group : usage.arenas)
+		{
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(group.name);
+			ImGui::TableNextColumn();
+			ImGui::Text("%u", group.arenasNum);
+			ImGui::TableNextColumn();
+			ImGui::Text("%.2f", group.usedBytes * bytesToMB);
+			ImGui::TableNextColumn();
+			ImGui::Text("%.2f", group.commitedBytes * bytesToMB);
+			ImGui::TableNextColumn();
+			ImGui::Text("%.2f", group.reservedBytes * bytesToMB);
+		}
+
+		ImGui::EndTable();
+	}
+}
+#endif // SPT_ENABLE_MEMORY_TRACKING
 
 void ProfilerUIView::DrawGPUProfilerUI()
 {

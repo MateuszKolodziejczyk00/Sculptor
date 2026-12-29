@@ -134,7 +134,13 @@ void PrefabAsset::Spawn(void* context)
 		const CompiledPrefabEntityHeader& entity = m_entities[entityIdx];
 		if (const PrefabEntityTypeMetaData* typeMetaData = GetPrefabType(entity.type))
 		{
-			typeMetaData->spawner(context, entityIdx, m_entitiesData.subspan(entity.dataOfffset, entity.dataSize));
+			typeMetaData->spawner(PrefabEntitySpawnParams
+								  {
+									  .context      = context,
+									  .idxInType    = m_entitiesIdxInType[entityIdx],
+									  .compiledData = m_entitiesData.subspan(entity.dataOfffset, entity.dataSize),
+									  .runtimeData  = m_entitiesRuntimeData[entityIdx].get()
+								  });
 		}
 	}
 }
@@ -241,6 +247,27 @@ void PrefabAsset::OnInitialize()
 	for (const AssetHandle& referencedAsset : m_referencedAssets)
 	{
 		referencedAsset->AwaitInitialization();
+	}
+
+	// Not empty when the asset is reloaded
+	m_entitiesRuntimeData.clear();
+	m_entitiesRuntimeData.resize(m_entities.size());
+	m_entitiesNumPerType.clear();
+	m_entitiesIdxInType.resize(m_entities.size());
+	for (Uint32 entityIdx = 0u; entityIdx < m_entities.size(); ++entityIdx)
+	{
+		const CompiledPrefabEntityHeader& entity = m_entities[entityIdx];
+		m_entitiesIdxInType[entityIdx] = m_entitiesNumPerType[entity.type]++;
+
+		const PrefabEntityTypeMetaData* typeMetaData = GetPrefabType(entity.type);
+		if (typeMetaData && typeMetaData->runtimeDataFactory.IsValid())
+		{
+			m_entitiesRuntimeData[entityIdx] = typeMetaData->runtimeDataFactory(PrefabEntityInitParams
+																				{
+																					.assetsSystem = GetOwningSystem(),
+																					.compiledData = m_entitiesData.subspan(entity.dataOfffset, entity.dataSize)
+																				});
+		}
 	}
 }
 

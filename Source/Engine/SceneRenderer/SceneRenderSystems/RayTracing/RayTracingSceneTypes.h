@@ -6,26 +6,15 @@
 #include "RenderSceneTypes.h"
 #include "Material.h"
 
-namespace spt::rdr
-{
-class BottomLevelAS;
-} // spt::rdr
-
 
 namespace spt::rsc
 {
 
-enum class EMaterialRTFlags : Uint16
-{
-	None        = 0,
-	DoubleSided = BIT(0),
-};
-
-
-BEGIN_SHADER_STRUCT(RTInstanceData)
+// Data for shading a hit, one per TLAS instance (geometry of an RTInstance)
+BEGIN_SHADER_STRUCT(RTTLASInstanceData)
 	SHADER_STRUCT_FIELD(RenderEntityGPUPtr,      entity)
 	SHADER_STRUCT_FIELD(mat::MaterialDataHandle, materialDataHandle)
-	SHADER_STRUCT_FIELD(Uint16,                  metarialRTFlags) // EMaterialRTFlags
+	SHADER_STRUCT_FIELD(Uint16,                  metarialRTFlags) // MATERIAL_RT_ flags in RTScene.hlsli
 	SHADER_STRUCT_FIELD(Uint16,                  instanceType) // ERTInstanceType
 	SHADER_STRUCT_FIELD(Uint32,                  indicesDataUGBOffset)
 	SHADER_STRUCT_FIELD(Uint32,                  locationsDataUGBOffset)
@@ -37,8 +26,8 @@ END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(RTSceneData)
-	SHADER_STRUCT_FIELD(gfx::TLASRef,                        tlas)
-	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<RTInstanceData>, rtInstances)
+	SHADER_STRUCT_FIELD(gfx::TLASRef,                            tlas)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<RTTLASInstanceData>, rtInstances)
 END_SHADER_STRUCT();
 
 } // spt::rsc

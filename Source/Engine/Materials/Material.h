@@ -14,8 +14,11 @@ namespace spt::mat
 
 enum class EMaterialFlags : Flags32
 {
-	None     = 0,
-	DoubleSided = BIT(0),
+	None          = 0,
+	DoubleSided   = BIT(0),
+	CustomOpacity = BIT(1),
+	Transparent   = BIT(2),
+	Emissive      = BIT(3),
 };
 
 
@@ -105,6 +108,9 @@ struct MaterialProxyComponent
 
 	MaterialStaticParameters params;
 };
+
+
+using MaterialHandle = ecs::EntityHandle;
 
 
 BEGIN_SHADER_STRUCT(RTHitGroupPermutation)

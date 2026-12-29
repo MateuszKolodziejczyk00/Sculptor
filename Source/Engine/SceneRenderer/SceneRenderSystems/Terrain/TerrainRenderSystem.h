@@ -17,17 +17,6 @@ class TextureView;
 namespace spt::rsc
 {
 
-class TerrainRTGeometryProvider : public RayTracingGeometryProvider
-{
-public:
-
-	virtual lib::Span<const RayTracingGeometryDefinition> GetRayTracingGeometries() const;
-
-	struct TerrainRenderInstance* instance = nullptr;
-	const struct TerrainSettings* settings = nullptr;
-};
-
-
 struct TerrainVisibilityRenderParams
 {
 	const ViewRenderingSpec& viewSpec;
@@ -90,9 +79,9 @@ private:
 
 	struct TerrainRenderInstance* m_renderInstance = nullptr;
 
-	RTInstanceHandle          m_rtInstanceHandle;
-	TerrainRTGeometryProvider m_rtGeometryProvider;
-	Bool                      m_rtDataDirty = true;
+	lib::Span<RTInstanceHandle> m_rtTilesRows;
+	RTGeometriesRange           m_rtGeometriesRange;
+	Bool                        m_areTilesInRTScene = false;
 
 	GrassFieldDefinition m_grassFieldDef;
 

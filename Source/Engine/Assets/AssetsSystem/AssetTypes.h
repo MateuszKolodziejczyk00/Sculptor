@@ -9,6 +9,7 @@
 #include "Serialization.h"
 #include "DDC.h"
 #include "JobSystem/Job.h"
+#include "Utility/Threading/Spinlock.h"
 
 
 #define SPT_REGISTER_ASSET_DATA_TYPE(DataType) \
@@ -232,7 +233,11 @@ public:
 
 	virtual ~AssetInstance();
 
-	js::Job GetInitializationJob() const { return js::Job(lib::MTHandle<js::JobInstance>(m_initializationJob.load())); }
+	js::Job GetInitializationJob() const
+	{
+		const lib::LockGuard lock(m_initializationJobLock);
+		return m_initializationJob;
+	}
 	void AwaitInitialization()     const { GetInitializationJob().Wait(); }
 
 	Bool IsInitialized() const { return (m_runtimeFlags.load() & EAssetRuntimeFlags::Initialized) != EAssetRuntimeFlags::None; }
@@ -306,7 +311,9 @@ private:
 	lib::HashedString m_name;
 	ResourcePathID    m_pathID;
 
-	std::atomic<js::JobInstance*> m_initializationJob = nullptr;
+	// Locked, so a reader can't take a reference to the job while initialization releases the last one
+	js::Job                 m_initializationJob;
+	mutable lib::Spinlock   m_initializationJobLock;
 
 	std::atomic<Uint32> m_runtimeFlags = EAssetRuntimeFlags::Default;
 

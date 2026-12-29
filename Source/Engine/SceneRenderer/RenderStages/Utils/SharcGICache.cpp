@@ -95,7 +95,8 @@ COMPUTE_PSO(SharcResolvePSO)
 
 
 BEGIN_SHADER_STRUCT(SharcDebugViewConstants)
-	SHADER_STRUCT_FIELD(GPUGBuffer, gpuGBuffer)
+	SHADER_STRUCT_FIELD(math::Vector2f, invOutputRes)
+	SHADER_STRUCT_FIELD(GPUGBuffer,     gpuGBuffer)
 END_SHADER_STRUCT()
 
 
@@ -255,8 +256,11 @@ void SharcGICache::Update(rg::RenderGraphBuilder& graphBuilder, const SceneRende
 
 	if (settings.debugView)
 	{
+		const math::Vector2u outputRes = viewSpec.GetOutputRes();
+
 		sharc_passes::SharcDebugViewConstants debugViewConstants;
-		debugViewConstants.gpuGBuffer = viewContext.gBuffer.GetGPUGBuffer(viewContext.depth);
+		debugViewConstants.invOutputRes = outputRes.cast<Real32>().cwiseInverse();
+		debugViewConstants.gpuGBuffer   = viewContext.gBuffer.GetGPUGBuffer(viewContext.depth);
 
 		sharc_passes::SharcDebugViewPermutation debugViewPermutation;
 		debugViewPermutation.sharcView        = rdr::DebugFeature(true);
@@ -264,7 +268,7 @@ void SharcGICache::Update(rg::RenderGraphBuilder& graphBuilder, const SceneRende
 
 		graphBuilder.Dispatch(RG_DEBUG_NAME("Sharc GI Cache Debug View"),
 							  sharc_passes::SharcDebugViewPSO::GetPermutation(debugViewPermutation),
-							  math::Utils::DivideCeil(resolution, math::Vector2u(16u, 16u)),
+							  math::Utils::DivideCeil(outputRes, math::Vector2u(16u, 16u)),
 							  rg::ShaderParams(viewContext.sharcCacheParams, debugViewConstants));
 	}
 }

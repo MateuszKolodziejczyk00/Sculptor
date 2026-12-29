@@ -3,7 +3,6 @@
 #include "Entities/PrefabEntity.h"
 #include "GamePrefab.h"
 #include "MeshAsset.h"
-#include "WorldMaterials.h"
 #include "RenderSceneTypes.h"
 #include "StaticMeshes/RetainedDraws.h"
 #include "RayTracing/RTScene.h"
@@ -12,8 +11,19 @@
 namespace spt::gf
 {
 
+struct PrefabMeshRuntimeData : public as::PrefabEntityRuntimeData
+{
+	explicit PrefabMeshRuntimeData(const as::PrefabEntityInitParams& params);
+
+	// Invalid if any material is missing, such an entity can't be spawned
+	rsc::MaterialSetHandle defaultMaterialSet;
+};
+
+
 struct PrefabMeshEntityDefinition : public GamePrefabEntityDefinition
 {
+	using RuntimeData = PrefabMeshRuntimeData;
+
 	lib::Path                    mesh;
 	lib::DynamicArray<lib::Path> materials;
 
@@ -21,7 +31,7 @@ struct PrefabMeshEntityDefinition : public GamePrefabEntityDefinition
 	virtual lib::DynamicArray<Byte> Compile(as::PrefabCompiler& compiler) const override;
 	virtual lib::TypeID             GetParameterType(const as::PrefabParameterResolveContext& context, lib::HashedString::KeyType member, Uint32 elementIdx) const override;
 
-	static void Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData);
+	static void Spawn(const TypedEntitySpawnParams<RuntimeData>& params);
 	static void ApplyParameter(const SetParameterContext& context, const as::CompiledPrefabBinding& binding, const as::PrefabParameterPayload& payload);
 
 	virtual void Serialize(srl::Serializer& serializer) override
@@ -42,32 +52,31 @@ struct MeshEntity
 {
 	struct
 	{
-		as::MeshAssetHandle           mesh;
-		MaterialAssetSlotsChunkHandle materialSlots;
-		Transform                     transform;
-		PrefabInstance*               owningPrefab = nullptr;
+		as::MeshAssetHandle mesh;
+		Transform           transform;
+		PrefabInstance*     owningPrefab = nullptr;
 	} def;
 
 	struct
 	{
-		rsc::RenderInstanceHandle     instance;
-		rsc::MaterialSlotsChunkHandle renderMaterialSlots;
-		rsc::RetainedDrawHandle       draw;
-		rsc::RTInstanceHandle         rtInstance;
+		rsc::RenderInstanceHandle instance;
+		rsc::MaterialSetHandle    materialSet;
+		rsc::RetainedDrawHandle   draw;
+		rsc::RTInstanceHandle     rtInstance;
 	} render;
-
-	MeshEntityHandle next;
 };
 
 
 struct WorldMeshes
 {
 	WorldMeshes()
-		: entities("World_MeshEntitiesPool")
+		: entities("World_MeshEntitiesPool", 128u, 2048u * 1024u)
+		, ranges("World_MeshEntityRangesPool")
 	{
 	}
 
-	lib::PagedGenerationalPool<MeshEntity> entities;
+	lib::PagedGenerationalPool<MeshEntity, 8u> entities;
+	EntityRanges<MeshEntityHandle> ranges;
 };
 
 

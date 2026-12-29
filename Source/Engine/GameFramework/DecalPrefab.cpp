@@ -32,11 +32,13 @@ lib::DynamicArray<Byte> PrefabDecalEntityDefinition::Compile(as::PrefabCompiler&
 	return compiledData;
 }
 
-void PrefabDecalEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData)
+void PrefabDecalEntityDefinition::Spawn(const EntitySpawnParams& params)
 {
-	SPT_CHECK(compiledData.size() == sizeof(CompiledDecalEntity));
+	SpawnContext& context = params.context;
 
-	const CompiledDecalEntity& compiledDecal = *reinterpret_cast<const CompiledDecalEntity*>(compiledData.data());
+	SPT_CHECK(params.compiledData.size() == sizeof(CompiledDecalEntity));
+
+	const CompiledDecalEntity& compiledDecal = *reinterpret_cast<const CompiledDecalEntity*>(params.compiledData.data());
 
 	const DecalEntityHandle decalHandle = context.world.decals.entities.Add(DecalEntity
 		{
@@ -47,12 +49,10 @@ void PrefabDecalEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx,
 				.opacity   = compiledDecal.opacity,
 				.priority  = compiledDecal.priority
 			},
-			.owningPrefab = &context.prefabInstance,
-			.next         = context.prefabInstance.decals
+			.owningPrefab = &context.prefabInstance
 		});
-	context.prefabInstance.decals = decalHandle;
 
-	context.world.entities.SetTypedEntity(context.prefabInstance.entities, entityIdx, decalHandle);
+	context.world.decals.ranges.GetRef(context.prefabInstance.decals, params.idxInType) = decalHandle;
 }
 
 } // spt::gf

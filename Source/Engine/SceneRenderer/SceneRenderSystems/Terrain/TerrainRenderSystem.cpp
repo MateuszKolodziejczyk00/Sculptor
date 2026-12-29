@@ -1136,12 +1136,6 @@ struct TerrainRenderInstance
 };
 
 
-lib::Span<const RayTracingGeometryDefinition> TerrainRTGeometryProvider::GetRayTracingGeometries() const
-{
-	return instance && settings->enable ? instance->lodState.rtTiles : lib::Span<const RayTracingGeometryDefinition>();
-}
-
-
 BEGIN_SHADER_STRUCT(TerrainSampleMaterialData)
 	SHADER_STRUCT_FIELD(Uint32, unused)
 END_SHADER_STRUCT();
@@ -1196,22 +1190,25 @@ void TerrainRenderSystem::Initialize(lib::MemoryArena& arena, RenderScene& rende
 	lod::InitializeLODState(m_renderInstance->lodState, arena, renderScene, tilesRes);
 
 	{
-		m_rtGeometryProvider.instance = m_renderInstance;
-		m_rtGeometryProvider.settings = &renderScene.settings.terrain;
+		m_rtGeometriesRange = RTGeometriesUnifiedData::Get().Allocate(static_cast<Uint32>(clipmapTiles.size()));
 
-		lib::DynamicArray<ecs::EntityHandle> materialSlotsArray;
-		materialSlotsArray.resize(clipmapTiles.size(), material);
+		const lib::DynamicArray<mat::MaterialHandle> rowMaterials(tilesRes.x(), material);
 
-		MaterialSlotsChunkHandle materialSlots = renderScene.materials.CreateMaterialSlotsChain(materialSlotsArray);
-
-		RTInstance rtTerrainInstance
+		RTInstance rtTilesRow
 		{
-			.type          = ERTInstanceType::Terrain,
-			.rtGeometry    = m_rtGeometryProvider,
-			.materialSlots = materialSlots
+			.type             = ERTInstanceType::Terrain,
+			.firstGeometryIdx = m_rtGeometriesRange.GetFirstGeometryIdx(),
+			.geometriesNum    = tilesRes.x(),
+			.materialSet      = MaterialSets::Get().Create(rowMaterials)
 		};
 
-		m_rtInstanceHandle = renderScene.rt.instances.Add(rtTerrainInstance);
+		// Not one instance for all tiles, because a single GPU thread writes all geometries of an instance to the TLAS
+		m_rtTilesRows = arena.AllocateSpanUninitialized<RTInstanceHandle>(tilesRes.y());
+		for (RTInstanceHandle& rowHandle : m_rtTilesRows)
+		{
+			rowHandle = renderScene.rt.AddInstance(rtTilesRow);
+			rtTilesRow.firstGeometryIdx += tilesRes.x();
+		}
 	}
 
 	for (Uint32 i = 0u; i < m_tileLODsBuffers.size(); ++i)
@@ -1228,6 +1225,12 @@ void TerrainRenderSystem::Initialize(lib::MemoryArena& arena, RenderScene& rende
 void TerrainRenderSystem::Deinitialize(RenderScene& renderScene)
 {
 	Super::Deinitialize(renderScene);
+
+	for (RTInstanceHandle rowHandle : m_rtTilesRows)
+	{
+		renderScene.rt.DeleteInstance(rowHandle);
+	}
+	RTGeometriesUnifiedData::Get().Free(m_rtGeometriesRange);
 
 	lod::DestroyLODState(m_renderInstance->lodState);
 
@@ -1359,6 +1362,12 @@ void TerrainRenderSystem::RenderPerFrame(rg::RenderGraphBuilder& graphBuilder, c
 
 	if (!IsEnabled())
 	{
+		if (m_areTilesInRTScene)
+		{
+			RTGeometriesUnifiedData::Get().Upload(graphBuilder, m_rtGeometriesRange, {});
+			m_areTilesInRTScene = false;
+		}
+
 		return;
 	}
 
@@ -1372,6 +1381,14 @@ void TerrainRenderSystem::RenderPerFrame(rg::RenderGraphBuilder& graphBuilder, c
 	SPT_CHECK(mainView != nullptr);
  
 	lod::ProcessLODTransactions(graphBuilder, rendererInterface, m_renderInstance->lodState, *m_renderInstance->lodTransactions);
+
+	const Bool tilesBLASesChanged = !m_renderInstance->lodTransactions->GetTransactions().IsEmpty();
+	if (tilesBLASesChanged || !m_areTilesInRTScene)
+	{
+		RTGeometriesUnifiedData::Get().Upload(graphBuilder, m_rtGeometriesRange, m_renderInstance->lodState.rtTiles);
+		m_areTilesInRTScene = true;
+	}
+
 	m_renderInstance->lodTransactions = nullptr;
 
 	const Uint64 frameIdx = GetOwningScene().GetCurrentFrameRef().GetFrameIdx();

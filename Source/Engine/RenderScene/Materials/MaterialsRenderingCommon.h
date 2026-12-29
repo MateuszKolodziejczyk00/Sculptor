@@ -5,7 +5,6 @@
 #include "RenderSceneRegistry.h"
 #include "ShaderStructs.h"
 #include "Bindless/BindlessTypes.h"
-#include "Containers/PagedGenerationalPool.h"
 
 
 namespace spt::rsc
@@ -54,103 +53,5 @@ BEGIN_SHADER_STRUCT(MaterialDecalData)
 	SHADER_STRUCT_FIELD(Uint32,                                 blendMode)
 	SHADER_STRUCT_FIELD(Real32,                                 texelsPerUV)
 END_SHADER_STRUCT();
-
-
-using MaterialSlotsChunkHandle = lib::PagedGenerationalPoolHandle<struct MaterialSlotsChunk>;
-
-
-struct MaterialSlotsChunk
-{
-	lib::StaticArray<ecs::EntityHandle, 8u> slots;
-	MaterialSlotsChunkHandle next;
-};
-
-
-struct SceneMaterials
-{
-	SceneMaterials()
-		: slots("SceneMaterials_MaterialSlotsPool")
-	{
-	}
-
-	lib::PagedGenerationalPool<MaterialSlotsChunk> slots;
-
-	MaterialSlotsChunkHandle CreateMaterialSlotsChain(lib::Span<const ecs::EntityHandle> slotsArray)
-	{
-		if (slotsArray.empty())
-		{
-			return MaterialSlotsChunkHandle{};
-		}
-
-		Uint32 createdSlotsNum = 0u;
-		MaterialSlotsChunkHandle firstChunkHandle;
-
-		MaterialSlotsChunk* lastChunk = nullptr;
-
-		while (createdSlotsNum < slotsArray.size())
-		{
-			const lib::Span<const ecs::EntityHandle> chunkSlots = slotsArray.subspan(createdSlotsNum, std::min<Uint32>(8u, static_cast<Uint32>(slotsArray.size() - createdSlotsNum)));
-
-			MaterialSlotsChunk chunk;
-			for (SizeType idx = 0; idx < chunkSlots.size(); ++idx)
-			{
-				chunk.slots[idx] = chunkSlots[idx];
-			}
-
-			const MaterialSlotsChunkHandle newChunkHandle = slots.Add(chunk);
-
-			if (lastChunk != nullptr)
-			{
-				lastChunk->next = newChunkHandle;
-			}
-			else
-			{
-				SPT_CHECK(!firstChunkHandle.IsValid());
-				firstChunkHandle = newChunkHandle;
-			}
-
-			lastChunk = slots.Get(newChunkHandle);
-			createdSlotsNum += static_cast<Uint32>(chunkSlots.size());
-		}
-
-		return firstChunkHandle;
-	}
-
-	void WriteMaterialSlotsChain(MaterialSlotsChunkHandle firstChunkHandle, lib::Span<const ecs::EntityHandle> slotsArray)
-	{
-		MaterialSlotsChunk* chunk = &slots.GetRef(firstChunkHandle);
-		for (SizeType slotIdx = 0u; slotIdx < slotsArray.size(); ++slotIdx)
-		{
-			if (slotIdx > 0u && slotIdx % chunk->slots.size() == 0u)
-			{
-				chunk = &slots.GetRef(chunk->next);
-			}
-
-			chunk->slots[slotIdx % chunk->slots.size()] = slotsArray[slotIdx];
-		}
-	}
-
-	void DestroyMaterialSlotsChain(MaterialSlotsChunkHandle firstChunkHandle)
-	{
-		MaterialSlotsChunkHandle currentHandle = firstChunkHandle;
-		const MaterialSlotsChunk* chunk = slots.Get(firstChunkHandle);
-		while (chunk)
-		{
-			const MaterialSlotsChunkHandle nextHandle = chunk->next;
-			slots.Delete(currentHandle);
-
-			currentHandle = nextHandle;
-			chunk = slots.Get(currentHandle);
-		}
-	}
-
-	void CreateMaterialSlot(ecs::EntityHandle slot)
-	{
-		MaterialSlotsChunk chunk;
-		chunk.slots[0] = slot;
-
-		slots.Add(chunk);
-	}
-};
 
 } // spt::rsc

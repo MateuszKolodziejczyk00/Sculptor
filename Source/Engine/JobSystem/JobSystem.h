@@ -36,6 +36,11 @@ public:
 };
 
 
+#if SPT_ENABLE_MEMORY_TRACKING
+JOB_SYSTEM_API lib::MemoryArenasRegistry& GetMemoryArenasRegistry();
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
+
 inline Job GetCurrentJob()
 {
 	return Job(ThreadInfoTls::Get().GetCurrentJob());

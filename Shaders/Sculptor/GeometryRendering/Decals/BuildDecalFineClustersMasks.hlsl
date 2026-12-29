@@ -28,11 +28,11 @@ void BuildDecalFineClustersMasksCS(uint3 groupID : SV_GroupID, uint threadIdx : 
 
 	const bool isValidDecal = threadIdx < decalsNum;
 
-	DecalBoxVS box;
+	OrientedBoxVS box;
 	if (isValidDecal)
 	{
 		const uint decalIdx = CONSTANTS->clustersDecals.Load(clusterIdx * MAX_DECALS_PER_CLUSTER + threadIdx);
-		box = GetDecalBoxVS(CONSTANTS->decals.Load(decalIdx).decalToWorld, VIEW->sceneView.viewMatrix);
+		box = GetOrientedBoxVS(CONSTANTS->decals.Load(decalIdx).decalToWorld, VIEW->sceneView.viewMatrix);
 	}
 
 	const float2 sliceDepthRange = GetDecalClusterSliceDepthRange(sliceIdx, CONSTANTS->clusterSlicesNum, CONSTANTS->maxDistance);
@@ -60,7 +60,7 @@ void BuildDecalFineClustersMasksCS(uint3 groupID : SV_GroupID, uint threadIdx : 
 
 			const uint fineClusterIdx = GetDecalClusterIdx(fineTile, sliceIdx, fineTilesNum);
 
-			const bool overlaps = isValidDecal && IsDecalBoxOverlappingAABB(box, boundsMinVS, boundsMaxVS);
+			const bool overlaps = isValidDecal && IsOrientedBoxOverlappingAABB(box, boundsMinVS, boundsMaxVS);
 
 			const uint4 ballot = WaveActiveBallot(overlaps);
 

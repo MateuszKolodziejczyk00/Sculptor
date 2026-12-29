@@ -185,4 +185,57 @@ struct HiZCullingProcessor
 	float2 hiZRes;
 };
 
+
+struct OrientedBoxVS
+{
+	float3 center;
+	float3 halfAxes[3];
+};
+
+
+OrientedBoxVS GetOrientedBoxVS(in float4x4 boxToWorld, in float4x4 viewMatrix)
+{
+	// Box is [-1, 1]^3 in local space
+	const float3 center = float3(boxToWorld[0][3], boxToWorld[1][3], boxToWorld[2][3]);
+	const float3 axisX  = float3(boxToWorld[0][0], boxToWorld[1][0], boxToWorld[2][0]);
+	const float3 axisY  = float3(boxToWorld[0][1], boxToWorld[1][1], boxToWorld[2][1]);
+	const float3 axisZ  = float3(boxToWorld[0][2], boxToWorld[1][2], boxToWorld[2][2]);
+
+	OrientedBoxVS box;
+	box.center  = mul(viewMatrix, float4(center, 1.f)).xyz;
+	box.halfAxes[0] = mul((float3x3)viewMatrix, axisX);
+	box.halfAxes[1] = mul((float3x3)viewMatrix, axisY);
+	box.halfAxes[2] = mul((float3x3)viewMatrix, axisZ);
+	return box;
+}
+
+
+// Separating axis theorem for box vs AABB intersection
+bool IsOrientedBoxOverlappingAABB(in OrientedBoxVS box, in float3 aabbMinVS, in float3 aabbMaxVS)
+{
+	const float3 aabbCenter = (aabbMaxVS + aabbMinVS) * 0.5f;
+	const float3 aabbExtent = (aabbMaxVS - aabbMinVS) * 0.5f;
+
+	const float3 offset = box.center - aabbCenter;
+
+	const float3 boxExtent = abs(box.halfAxes[0]) + abs(box.halfAxes[1]) + abs(box.halfAxes[2]);
+	if (any(abs(offset) > aabbExtent + boxExtent))
+	{
+		return false;
+	}
+
+	// Axes are not normalized, so projections are scaled by axis length
+	[unroll]
+	for (uint axisIdx = 0u; axisIdx < 3u; ++axisIdx)
+	{
+		const float3 axis = box.halfAxes[axisIdx];
+		if (abs(dot(offset, axis)) > dot(axis, axis) + dot(aabbExtent, abs(axis)))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 #endif // CULLING_H

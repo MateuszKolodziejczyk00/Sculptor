@@ -18,7 +18,7 @@ struct PrefabChildEntityDefinition : public GamePrefabEntityDefinition
 	virtual lib::DynamicArray<Byte> Compile(as::PrefabCompiler& compiler) const override;
 	virtual lib::TypeID             GetParameterType(const as::PrefabParameterResolveContext& context, lib::HashedString::KeyType member, Uint32 elementIdx) const override;
 
-	static void Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData);
+	static void Spawn(const EntitySpawnParams& params);
 	static void ApplyParameter(const SetParameterContext& context, const as::CompiledPrefabBinding& binding, const as::PrefabParameterPayload& payload);
 
 	virtual void Serialize(srl::Serializer& serializer) override

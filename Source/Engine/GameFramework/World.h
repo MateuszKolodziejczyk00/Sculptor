@@ -40,10 +40,15 @@ public:
 
 	void BeginFrame(engn::FrameContext& frame);
 
-	void LoadScene(const as::SceneAssetHandle& scene);
+	// Returns the root prefab instance, invalid if the scene has no prefab
+	PrefabInstanceHandle LoadScene(const as::SceneAssetHandle& scene);
 
 	PrefabInstanceHandle SpawnPrefab(const as::PrefabAssetHandle& prefab, const SpawnParams& params);
+	PrefabInstanceHandle SpawnChildPrefab(PrefabInstanceHandle parentHandle, Uint32 childIdx, const as::PrefabAssetHandle& prefab, const Transform& localTransform);
 	void                 DestroyPrefabInstance(PrefabInstanceHandle instanceHandle);
+
+	// Transform is relative to the parent, if there is one. Lights stay in place
+	void SetPrefabTransform(PrefabInstanceHandle instanceHandle, const Transform& transform);
 
 	template<typename TParameterType>
 	void SetPrefabParameter(PrefabInstanceHandle instanceHandle, lib::StringView name, const TParameterType& value);
@@ -59,16 +64,17 @@ public:
 	void                             SetCloudscape(as::CloudscapeAssetHandle cloudscapeAsset);
 	const as::CloudscapeAssetHandle& GetCloudscapeAsset() const { return m_cloudscapeAsset; }
 
-	struct WorldPrefabs&       prefabs;
-	struct WorldMeshes&        meshes;
-	struct WorldLights&        lights;
-	struct WorldDecals&        decals;
-	struct WorldMaterialSlots& materials;
-	struct WorldEntities&      entities;
+	struct WorldPrefabs&    prefabs;
+	struct WorldMeshes&     meshes;
+	struct WorldLights&     lights;
+	struct WorldDecals&     decals;
+	struct WorldFogVolumes& fogVolumes;
 
 	struct rsc::RenderSceneSettings& renderSceneSettings;
 
 private:
+
+	PrefabInstanceHandle SpawnInstance(const as::PrefabAssetHandle& prefab, PrefabInstanceHandle parentHandle, const Transform& localTransform);
 
 	void UpdateRenderScene(engn::FrameContext& frame);
 

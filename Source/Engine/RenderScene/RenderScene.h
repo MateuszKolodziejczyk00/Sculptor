@@ -2,7 +2,7 @@
 
 #include "Lights/LightingScene.h"
 #include "Decals/RenderSceneDecals.h"
-#include "Materials/MaterialsRenderingCommon.h"
+#include "FogVolumes/RenderSceneFogVolumes.h"
 #include "RayTracing/RTScene.h"
 #include "RenderSceneMacros.h"
 #include "SculptorCoreTypes.h"
@@ -23,7 +23,7 @@ class FrameContext;
 namespace spt::rsc
 {
 
-using RenderInstances = lib::PagedGenerationalPool<RenderInstance>;
+using RenderInstances = lib::PagedGenerationalPool<RenderInstance, 8u>;
 
 
 struct RenderInstanceDef
@@ -48,7 +48,11 @@ public:
 	// Instances ============================================================
 
 	RenderInstanceHandle CreateInstance(const RenderInstanceDef& def);
+	void                 SetInstanceTransform(RenderInstanceHandle instanceHandle, const math::Affine3f& transform);
 	void                 DeleteInstance(RenderInstanceHandle instanceHandle);
+
+	void ReserveInstancesGPUBuffer();
+	void UpdateInstancesGPUData(rg::RenderGraphBuilder& graphBuilder);
 
 	// Terrain ==============================================================
 
@@ -62,13 +66,11 @@ public:
 
 	// Rendering ============================================================
 
-	const lib::SharedRef<rdr::Buffer>& GetRenderEntitiesBuffer() const;
+	const lib::SharedPtr<rdr::Buffer>& GetRenderEntitiesBuffer() const;
 
 	// Scene Data ===========================================================
 
 	RTScene rt;
-
-	SceneMaterials materials;
 
 	RetainedDraws draws;
 
@@ -76,20 +78,20 @@ public:
 
 	RenderSceneDecals decals;
 
+	RenderSceneFogVolumes fogVolumes;
+
 	RenderSceneSettings settings;
 
 	const RenderInstances& GetInstances() const { return m_instances; }
 
 private:
 
-	lib::SharedRef<rdr::Buffer> CreateInstancesBuffer() const;
-
 	TerrainDefinition    m_terrainDefinition;
 	CloudscapeDefinition m_cloudscapeDefinition;
 
 	RenderInstances m_instances;
 
-	lib::SharedRef<rdr::Buffer> m_renderEntitiesBuffer;
+	PersistentGPUArray<RenderEntityGPUData> m_gpuRenderEntities;
 
 	lib::SharedPtr<const engn::FrameContext> m_currentFrame;
 };

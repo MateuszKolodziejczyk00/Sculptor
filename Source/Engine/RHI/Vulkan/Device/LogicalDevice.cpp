@@ -138,15 +138,20 @@ void LogicalDevice::CreateDevice(VkPhysicalDevice physicalDevice, const VkAlloca
 
 #if SPT_ENABLE_NSIGHT_AFTERMATH
 	VkDeviceDiagnosticsConfigCreateInfoNV aftermathInfo{ VK_STRUCTURE_TYPE_DEVICE_DIAGNOSTICS_CONFIG_CREATE_INFO_NV };
+	VkPhysicalDeviceAddressBindingReportFeaturesEXT addressBindingReportFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT };
 
 	if (VulkanRHI::GetSettings().AreGPUCrashDumpsEnabled())
 	{
 		const VkDeviceDiagnosticsConfigFlagsNV aftermathFlags = VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_RESOURCE_TRACKING_BIT_NV
 															  | VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_AUTOMATIC_CHECKPOINTS_BIT_NV
-															  | VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_SHADER_DEBUG_INFO_BIT_NV;
+															  | VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_SHADER_DEBUG_INFO_BIT_NV
+															  | VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_SHADER_ERROR_REPORTING_BIT_NV;
 		aftermathInfo.flags = aftermathFlags;
 		
 		deviceInfoLinkedData.Append(aftermathInfo);
+
+		addressBindingReportFeatures.reportAddressBinding = VK_TRUE;
+		deviceInfoLinkedData.Append(addressBindingReportFeatures);
 	}
 #endif // SPT_ENABLE_NSIGHT_AFTERMATH
 
@@ -173,6 +178,20 @@ void LogicalDevice::CreateDevice(VkPhysicalDevice physicalDevice, const VkAlloca
 	{
 		rayQueryFeatures.rayQuery = VK_TRUE;
 		deviceInfoLinkedData.Append(rayQueryFeatures);
+	}
+
+	VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV invocationReorderFeaturesNV{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV };
+	if (rayTracingEnabled)
+	{
+		invocationReorderFeaturesNV.rayTracingInvocationReorder = VK_TRUE;
+		deviceInfoLinkedData.Append(invocationReorderFeaturesNV);
+	}
+
+	VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT invocationReorderFeaturesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_EXT };
+	if (rayTracingEnabled)
+	{
+		invocationReorderFeaturesEXT.rayTracingInvocationReorder = VK_TRUE;
+		deviceInfoLinkedData.Append(invocationReorderFeaturesEXT);
 	}
 
 	VkPhysicalDeviceMaintenance5Features maintenance5Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES };

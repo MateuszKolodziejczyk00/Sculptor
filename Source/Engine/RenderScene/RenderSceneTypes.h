@@ -22,7 +22,7 @@ struct RenderInstance
 };
 
 
-using RenderInstanceHandle = lib::PagedGenerationalPool<RenderInstance>::Handle;
+using RenderInstanceHandle = lib::PagedGenerationalPoolHandle<RenderInstance>;
 
 
 // we don't need 64 bytes for now, but we for sure will need more than 32, so 64 will be fine to properly align suballocations

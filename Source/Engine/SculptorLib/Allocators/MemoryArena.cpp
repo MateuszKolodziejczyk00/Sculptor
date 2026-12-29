@@ -7,6 +7,15 @@
 namespace spt::lib
 {
 
+#if SPT_ENABLE_MEMORY_TRACKING
+MemoryArenasRegistry& GetMemoryArenasRegistry()
+{
+	static MemoryArenasRegistry registry;
+	return registry;
+}
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
+
 MemoryArenaBase::MemoryArenaBase(const char* arenaName, Uint64 commitedSize, Uint64 reservedSize)
 	: m_arenaName(arenaName)
 {
@@ -26,15 +35,71 @@ MemoryArenaBase::MemoryArenaBase(const char* arenaName, Uint64 commitedSize, Uin
 
 	m_commitedEnd = m_baseAddress + commitedSize;
 	m_reservedEnd = m_baseAddress + reservedSize;
+
+#if SPT_ENABLE_MEMORY_TRACKING
+	m_registry = &GetMemoryArenasRegistry();
+
+	const lib::LockGuard lock{ m_registry->lock };
+
+	m_nextTracked = m_registry->head;
+	if (m_nextTracked)
+	{
+		m_nextTracked->m_prevTracked = this;
+	}
+	m_registry->head = this;
+#endif // SPT_ENABLE_MEMORY_TRACKING
 }
 
 MemoryArenaBase::~MemoryArenaBase()
 {
+#if SPT_ENABLE_MEMORY_TRACKING
+	if (m_registry)
+	{
+		// After a hot reload this can run in a different binary than the constructor, so GetMemoryArenasRegistry() could be wrong here
+		const lib::LockGuard lock{ m_registry->lock };
+
+		(m_prevTracked ? m_prevTracked->m_nextTracked : m_registry->head) = m_nextTracked;
+		if (m_nextTracked)
+		{
+			m_nextTracked->m_prevTracked = m_prevTracked;
+		}
+	}
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
 	if (m_baseAddress && !m_isSubArena)
 	{
 		mem::ReleaseVirtualMemory((Byte*)m_baseAddress, m_reservedEnd - m_baseAddress);
 	}
 }
+
+#if SPT_ENABLE_MEMORY_TRACKING
+lib::Span<MemoryArenaStats> MemoryArenaBase::CollectStats(MemoryArenasRegistry& registry, MemoryArena& statsArena)
+{
+	const lib::LockGuard lock{ registry.lock };
+
+	Uint32 arenasNum = 0u;
+	for (const MemoryArenaBase* arena = registry.head; arena; arena = arena->m_nextTracked)
+	{
+		++arenasNum;
+	}
+
+	const lib::Span<MemoryArenaStats> stats = statsArena.AllocateSpanUninitialized<MemoryArenaStats>(arenasNum);
+
+	Uint32 statsIdx = 0u;
+	for (const MemoryArenaBase* arena = registry.head; arena; arena = arena->m_nextTracked)
+	{
+		stats[statsIdx++] = MemoryArenaStats
+		{
+			.name          = arena->m_arenaName,
+			.usedBytes     = arena->m_currentAddress - arena->m_baseAddress,
+			.commitedBytes = arena->m_commitedEnd - arena->m_baseAddress,
+			.reservedBytes = arena->m_reservedEnd - arena->m_baseAddress
+		};
+	}
+
+	return stats;
+}
+#endif // SPT_ENABLE_MEMORY_TRACKING
 
 
 Byte* MemoryArenaBase::AllocateImpl(priv::ThreadSafeExtension& extension, Uint64 size, Uint64 alignment)

@@ -38,6 +38,33 @@ TEST(JobSystemTest, SimpleJobWait)
 }
 
 
+TEST(JobSystemTest, DeferredJobWaitBeforeStart)
+{
+	std::atomic<Bool> started  = false;
+	std::atomic<Bool> finished = false;
+
+	Job job = LaunchDeferred(SPT_GENERIC_JOB_NAME,
+							 [&started, &finished]
+							 {
+								 EXPECT_TRUE(started.load());
+								 finished.store(true);
+							 });
+
+	std::thread starter([&job, &started]
+						{
+							std::this_thread::sleep_for(std::chrono::milliseconds(5));
+							started.store(true);
+							job.Start();
+						});
+
+	job.Wait();
+
+	EXPECT_TRUE(finished.load());
+
+	starter.join();
+}
+
+
 TEST(JobSystemTest, JobWithPrerequisite)
 {
 	std::atomic<Uint32> counter = 0u;

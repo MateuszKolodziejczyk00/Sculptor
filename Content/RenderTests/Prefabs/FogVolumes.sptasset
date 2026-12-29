@@ -1,0 +1,64 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::PrefabDefinition"
+        ],
+        "spt::as::PrefabDefinition": {
+            "Entities": [
+                {
+                    "Entity": {
+                        "Name": "Floor",
+                        "Location": [ 0.0, 0.0, 0.0 ],
+                        "Rotation": [ 0.0, 0.0, 0.0 ],
+                        "scale": [ 20.0, 20.0, 1.0 ],
+                        "Mesh": "../Meshes/Plane.sptasset",
+                        "Materials": [ "../Materials/Floor.sptasset" ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Cube",
+                        "Location": [ -2.6, 0.4, 0.5 ],
+                        "Rotation": [ 0.0, 0.0, 0.0 ],
+                        "scale": [ 1.0, 1.0, 1.0 ],
+                        "Mesh": "../Meshes/Cube.sptasset",
+                        "Materials": [ "../Materials/Blue.sptasset" ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "DensityVolume",
+                        "Location": [ -2.0, 1.0, 1.0 ],
+                        "Rotation": [ 0.0, 0.0, 0.0 ],
+                        "scale": [ 1.5, 1.5, 1.0 ],
+                        "Density": 3.0,
+                        "EdgeFade": 0.3,
+                        "Priority": 0,
+                        "OverrideDensity": true
+                    },
+                    "EntityType": "spt::gf::PrefabFogVolumeEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "TintedVolume",
+                        "Location": [ -0.8, 1.6, 1.0 ],
+                        "Rotation": [ 0.0, 0.0, 15.0 ],
+                        "scale": [ 1.0, 1.0, 1.0 ],
+                        "Albedo": [ 0.9, 0.3, 0.7 ],
+                        "Extinction": [ 0.25, 0.7, 0.35 ],
+                        "Density": 25.0,
+                        "EdgeFade": 0.2,
+                        "Priority": 1,
+                        "OverrideDensity": true,
+                        "OverrideExtinction": true,
+                        "OverrideAlbedo": true
+                    },
+                    "EntityType": "spt::gf::PrefabFogVolumeEntityDefinition"
+                }
+            ]
+        }
+    },
+    "Type": "spt::as::PrefabAsset"
+}

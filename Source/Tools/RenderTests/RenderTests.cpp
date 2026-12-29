@@ -1,6 +1,7 @@
 #include "ScopedEngine.h"
 #include "Engine.h"
 #include "EngineFrame.h"
+#include "MemoryTracker.h"
 #include "GPUApi.h"
 #include "JobSystem.h"
 #include "World.h"
@@ -102,6 +103,7 @@ struct SceneTestDefinition
 		serializer.Serialize("Resolution", resolution);
 		serializer.Serialize("WarmupFrames", warmupFrames);
 		serializer.Serialize("PerfFrames", perfFrames);
+		serializer.Serialize("DebugMouseUV", debugMouseUV);
 		serializer.Serialize("ViewSettings", viewSettings);
 	}
 
@@ -122,6 +124,8 @@ struct SceneTestDefinition
 
 	Uint32 warmupFrames = 16u;
 	Uint32 perfFrames   = 32u;
+
+	math::Vector2f debugMouseUV = math::Vector2f::Constant(-2.f);
 
 	rsc::RenderViewSettings viewSettings;
 };
@@ -312,6 +316,18 @@ void SceneTest::Run()
 	perf["Resolution"] = { m_definition.resolution.x(), m_definition.resolution.y() };
 	perf["Frames"]     = std::move(m_perfFrames);
 
+#if SPT_ENABLE_MEMORY_TRACKING
+	const engn::MemoryUsage memoryUsage = engn::MemoryTracker::CollectUsage(tcx::Scratch());
+
+	srl::JSON arenasJson = srl::JSON::array();
+	for (const engn::MemoryArenasGroup& group : memoryUsage.arenas)
+	{
+		arenasJson.push_back({ { "Name", group.name }, { "ArenasNum", group.arenasNum }, { "UsedBytes", group.usedBytes }, { "CommittedBytes", group.commitedBytes }, { "ReservedBytes", group.reservedBytes } });
+	}
+
+	perf["CPUMemory"] = { { "UsedBytes", memoryUsage.usedBytes }, { "CommittedBytes", memoryUsage.commitedBytes }, { "ReservedBytes", memoryUsage.reservedBytes }, { "Arenas", std::move(arenasJson) } };
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
 	// Written last, so its existence marks test as finished
 	lib::File::SaveDocument(m_outputDirectory / "Perf.json", perf.dump(1, '\t'));
 
@@ -461,11 +477,11 @@ void SceneTest::RenderView(engn::FrameContext& frame, Uint32 perfStatisticsFrame
 #if SPT_SHADERS_DEBUG_FEATURES
 		// Shaders compiled with debug features expect shader debug params to be bound
 		gfx::dbg::ShaderDebugParameters shaderDebugParameters;
-		shaderDebugParameters.mouseUV      = math::Vector2f::Constant(-2.f);
+		shaderDebugParameters.mouseUV      = m_definition.debugMouseUV;
 		shaderDebugParameters.viewportSize = m_definition.resolution;
 		const gfx::dbg::ShaderDebugScope shaderDebugScope(graphBuilder, shaderDebugParameters);
 
-		rendererSettings.debugUAVTexture         = shaderDebugScope.GetDebugOutputTexture();
+		rendererSettings.debugOverlayTexture     = shaderDebugScope.GetDebugOverlayTexture();
 		rendererSettings.dynamicDebugRenderer    = &shaderDebugScope.GetDynamicDebugRenderer();
 		rendererSettings.persistentDebugRenderer = &shaderDebugScope.GetPersistentDebugRenderer();
 #endif // SPT_SHADERS_DEBUG_FEATURES

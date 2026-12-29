@@ -6,10 +6,10 @@
 
 #define MATERIAL_RT_DOUBLE_SIDED 1
 
-[[shader_struct(RTInstanceData)]]
+[[shader_struct(RTTLASInstanceData)]]
 
 
-extension RTInstanceData
+extension RTTLASInstanceData
 {
 	bool IsDoubleSided() 
 	{ 
@@ -18,7 +18,7 @@ extension RTInstanceData
 };
 
 
-typealias RTInstanceInterface = RTInstanceData;
+typealias RTInstanceInterface = RTTLASInstanceData;
 
 
 [[shader_struct(RTSceneData)]]

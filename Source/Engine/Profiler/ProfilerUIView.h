@@ -36,6 +36,10 @@ protected:
 
 private:
 
+#if SPT_ENABLE_MEMORY_TRACKING
+	void DrawCPUMemoryUI();
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
 	void DrawGPUProfilerUI();
 
 	void DrawGPUScopeStatistics(const GPUProfilerStatistics& profilerStats);

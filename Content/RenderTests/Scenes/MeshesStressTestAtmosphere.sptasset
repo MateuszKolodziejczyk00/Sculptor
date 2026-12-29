@@ -1,0 +1,82 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::SceneDefinition"
+        ],
+        "spt::as::SceneDefinition": {
+            "Prefab": "../Prefabs/MeshesStressTest1M.sptasset",
+            "Cloudscape": "../../Cloudscape/Cloudscape.sptasset",
+            "SceneSettings": {
+                "fog": {
+                    "globalDensity": 0.0065,
+                    "heightFalloff": 0.01,
+                    "horizon": {
+                        "extinction": [
+                            0.2,
+                            0.3,
+                            0.4
+                        ],
+                        "heightAbsorption": 0.5,
+                        "phaseAnisotropy": 0.7,
+                        "albedo": [
+                            1.0,
+                            0.8,
+                            0.7
+                        ],
+                        "sunElevation": 4.0
+                    },
+                    "lowSun": {
+                        "extinction": [
+                            0.235,
+                            0.3,
+                            0.365
+                        ],
+                        "heightAbsorption": 0.5,
+                        "phaseAnisotropy": 0.7,
+                        "albedo": [
+                            1.0,
+                            0.95,
+                            0.9
+                        ]
+                    },
+                    "highSun": {
+                        "densityScale": 0.25,
+                        "extinction": [
+                            0.27,
+                            0.3,
+                            0.33
+                        ],
+                        "heightAbsorption": 0.5,
+                        "phaseAnisotropy": 0.7,
+                        "albedo": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ]
+                    }
+                },
+                "clouds": {
+                    "enable": true
+                },
+                "lighting": {
+                    "ambientIntensity": 0.3
+                },
+                "localShadows": {
+                    "enable": false
+                },
+                "terrain": {
+                    "enable": false,
+                    "enableGrass": false
+                },
+                "ddgi": {
+                    "enable": false
+                },
+                "atmosphere": {
+                    "mieDensity": 6.0,
+                    "mieAbsorptionScale": 0.15
+                }
+            }
+        }
+    },
+    "Type": "spt::as::SceneAsset"
+}

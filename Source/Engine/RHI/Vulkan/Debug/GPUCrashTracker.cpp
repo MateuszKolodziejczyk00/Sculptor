@@ -4,6 +4,7 @@
 
 #if SPT_ENABLE_NSIGHT_AFTERMATH
 #include "Vulkan/VulkanCore.h"
+#include "Vulkan/VulkanRHI.h"
 #include <vulkan/vulkan.h> // defines VULKAN_H_ (volk includes only vulkan_core.h), required by SPIR-V parts of Aftermath API
 #include "GFSDK_Aftermath_GpuCrashDump.h"
 #include "GFSDK_Aftermath_GpuCrashDumpDecoding.h"
@@ -86,6 +87,12 @@ public:
 
     void RegisterShaderBinary(lib::Span<const Byte> binary);
 
+    void EnableAddressBindingTracking();
+    void DisableAddressBindingTracking();
+
+    void OnAddressBinding(const VkDeviceAddressBindingCallbackDataEXT& binding, const VkDebugUtilsObjectNameInfoEXT& object);
+    void OnObjectNamed(Uint64 object, const char* name);
+
     // Called by decoder during GPUCrashDump (lock is already held)
     void LookupShaderDebugInfo(const GFSDK_Aftermath_ShaderDebugInfoIdentifier& identifier, PFN_GFSDK_Aftermath_SetData setShaderDebugInfo) const;
     void LookupShaderBinary(const GFSDK_Aftermath_ShaderBinaryHash& hash, PFN_GFSDK_Aftermath_SetData setShaderBinary) const;
@@ -97,6 +104,29 @@ private:
     void WriteShaderDebugInformationToFile(GFSDK_Aftermath_ShaderDebugInfoIdentifier identifier, const void* shaderDebugInfo, const Uint32 shaderDebugInfoSize) const;
 
     void WriteShaderBinaryToFile(GFSDK_Aftermath_ShaderBinaryHash hash, lib::Span<const Byte> binary) const;
+
+    void LogAddressBindings(Uint64 address) const;
+
+    struct AddressBinding
+    {
+        Uint64            address    = 0u;
+        Uint64            size       = 0u;
+        Uint64            object     = 0u;
+        VkObjectType      objectType = VK_OBJECT_TYPE_UNKNOWN;
+        Bool              isBound    = false;
+        Uint64            eventIdx   = 0u;
+        lib::HashedString name;
+    };
+
+    // Ring of most recent binding events, so destroyed resources can still be matched to faulting address
+    static constexpr SizeType addressBindingsCapacity = 1u << 20u;
+
+    mutable lib::Lock m_addressBindingsLock;
+    lib::DynamicArray<AddressBinding> m_addressBindings;
+    Uint64 m_addressBindingEventsNum = 0u;
+    lib::HashMap<Uint64, lib::HashedString> m_objectNames;
+
+    VkDebugUtilsMessengerEXT m_addressBindingMessenger = VK_NULL_HANDLE;
 
     mutable lib::Lock m_lock;
 
@@ -155,6 +185,8 @@ void GPUCrashTrackerInstance::GPUCrashDump(const void* gpuCrashDump, const Uint3
         {
             SPT_LOG_WARN(GPUCrashTracker, "No resource info");
         }
+
+        LogAddressBindings(pageFaultInfo.faultingGpuVA);
     }
 
     // Use the decoder object to read basic information, like application
@@ -340,7 +372,152 @@ void GPUCrashTrackerInstance::WriteShaderDebugInformationToFile(GFSDK_Aftermath_
     }
 }
 
+VKAPI_ATTR VkBool32 VKAPI_CALL AddressBindingCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType, const VkDebugUtilsMessengerCallbackDataEXT* callbackData, void* userData);
+
+void GPUCrashTrackerInstance::EnableAddressBindingTracking()
+{
+    m_addressBindings.resize(addressBindingsCapacity);
+
+    VkDebugUtilsMessengerCreateInfoEXT messengerInfo{ VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT };
+    messengerInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    messengerInfo.messageType     = VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT;
+    messengerInfo.pfnUserCallback = &AddressBindingCallback;
+    messengerInfo.pUserData       = this;
+
+    SPT_VK_CHECK(vkCreateDebugUtilsMessengerEXT(VulkanRHI::GetInstanceHandle(), &messengerInfo, VulkanRHI::GetAllocationCallbacks(), &m_addressBindingMessenger));
+}
+
+void GPUCrashTrackerInstance::DisableAddressBindingTracking()
+{
+    SPT_CHECK(m_addressBindingMessenger != VK_NULL_HANDLE);
+
+    vkDestroyDebugUtilsMessengerEXT(VulkanRHI::GetInstanceHandle(), m_addressBindingMessenger, VulkanRHI::GetAllocationCallbacks());
+    m_addressBindingMessenger = VK_NULL_HANDLE;
+}
+
+void GPUCrashTrackerInstance::OnAddressBinding(const VkDeviceAddressBindingCallbackDataEXT& binding, const VkDebugUtilsObjectNameInfoEXT& object)
+{
+    const lib::LockGuard guard(m_addressBindingsLock);
+
+    AddressBinding& entry = m_addressBindings[m_addressBindingEventsNum % addressBindingsCapacity];
+    entry.address    = binding.baseAddress;
+    entry.size       = binding.size;
+    entry.object     = object.objectHandle;
+    entry.objectType = object.objectType;
+    entry.isBound    = binding.bindingType == VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT;
+    entry.eventIdx   = m_addressBindingEventsNum++;
+    entry.name.Reset();
+
+    if (const auto nameIt = m_objectNames.find(object.objectHandle); nameIt != m_objectNames.end())
+    {
+        entry.name = nameIt->second;
+        if (!entry.isBound)
+        {
+            m_objectNames.erase(nameIt);
+        }
+    }
+}
+
+void GPUCrashTrackerInstance::OnObjectNamed(Uint64 object, const char* name)
+{
+    // Names are reset before object is destroyed, unbind event takes last valid name
+    if (!name)
+    {
+        return;
+    }
+
+    const lib::HashedString objectName(name);
+
+    const lib::LockGuard guard(m_addressBindingsLock);
+
+    m_objectNames[object] = objectName;
+
+    // Objects are usually named after binding memory
+    constexpr Uint64 searchedEventsNum = 64u;
+    for (Uint64 i = 0u; i < std::min(searchedEventsNum, m_addressBindingEventsNum); ++i)
+    {
+        AddressBinding& entry = m_addressBindings[(m_addressBindingEventsNum - 1u - i) % addressBindingsCapacity];
+        if (entry.object == object && entry.isBound)
+        {
+            entry.name = objectName;
+            break;
+        }
+    }
+}
+
+void GPUCrashTrackerInstance::LogAddressBindings(Uint64 address) const
+{
+    const lib::LockGuard guard(m_addressBindingsLock);
+
+    if (m_addressBindings.empty())
+    {
+        SPT_LOG_WARN(GPUCrashTracker, "Address binding tracking is disabled");
+        return;
+    }
+
+    const Uint64 firstEventIdx = m_addressBindingEventsNum > addressBindingsCapacity ? m_addressBindingEventsNum - addressBindingsCapacity : 0u;
+    SPT_LOG_WARN(GPUCrashTracker, "Address bindings containing faulting address 0x{:x} (events {} - {}):", address, firstEventIdx, m_addressBindingEventsNum);
+
+    const auto logEntry = [](const char* prefix, const AddressBinding& entry)
+    {
+        SPT_LOG_WARN(GPUCrashTracker, "  {} [{}] {} {} 0x{:x} [0x{:x}, 0x{:x}) '{}'",
+                     prefix, entry.eventIdx, entry.isBound ? "BIND  " : "UNBIND",
+                     entry.objectType == VK_OBJECT_TYPE_IMAGE ? "image " : entry.objectType == VK_OBJECT_TYPE_BUFFER ? "buffer" : "other ",
+                     entry.object, entry.address, entry.address + entry.size, entry.name.IsValid() ? entry.name.GetData() : "unnamed");
+    };
+
+    const AddressBinding* closestBelow = nullptr;
+    const AddressBinding* closestAbove = nullptr;
+
+    for (Uint64 eventIdx = firstEventIdx; eventIdx < m_addressBindingEventsNum; ++eventIdx)
+    {
+        const AddressBinding& entry = m_addressBindings[eventIdx % addressBindingsCapacity];
+        if (address >= entry.address && address < entry.address + entry.size)
+        {
+            logEntry("contains", entry);
+        }
+        else if (entry.address + entry.size <= address)
+        {
+            if (!closestBelow || entry.address + entry.size >= closestBelow->address + closestBelow->size)
+            {
+                closestBelow = &entry;
+            }
+        }
+        else if (!closestAbove || entry.address <= closestAbove->address)
+        {
+            closestAbove = &entry;
+        }
+    }
+
+    // Faulting address outside of any known binding (e.g. driver internal memory) - show neighbourhood
+    if (closestBelow)
+    {
+        logEntry("closest below", *closestBelow);
+    }
+    if (closestAbove)
+    {
+        logEntry("closest above", *closestAbove);
+    }
+}
+
 GPUCrashTrackerInstance trackerInstnace;
+
+VKAPI_ATTR VkBool32 VKAPI_CALL AddressBindingCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType, const VkDebugUtilsMessengerCallbackDataEXT* callbackData, void* userData)
+{
+    if (messageType == VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT && callbackData->objectCount > 0u)
+    {
+        for (const VkBaseInStructure* next = static_cast<const VkBaseInStructure*>(callbackData->pNext); next; next = next->pNext)
+        {
+            if (next->sType == VK_STRUCTURE_TYPE_DEVICE_ADDRESS_BINDING_CALLBACK_DATA_EXT)
+            {
+                static_cast<GPUCrashTrackerInstance*>(userData)->OnAddressBinding(*reinterpret_cast<const VkDeviceAddressBindingCallbackDataEXT*>(next), callbackData->pObjects[0]);
+                break;
+            }
+        }
+    }
+
+    return VK_FALSE;
+}
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // Callbacks =====================================================================================
@@ -386,6 +563,27 @@ void GPUCrashTracker::EnableGPUCrashDumps()
 																			  &trackerInstnace);
 
 	SPT_CHECK(result == GFSDK_Aftermath_Result_Success);
+#endif // SPT_ENABLE_NSIGHT_AFTERMATH
+}
+
+void GPUCrashTracker::EnableAddressBindingTracking()
+{
+#if SPT_ENABLE_NSIGHT_AFTERMATH
+	trackerInstnace.EnableAddressBindingTracking();
+#endif // SPT_ENABLE_NSIGHT_AFTERMATH
+}
+
+void GPUCrashTracker::DisableAddressBindingTracking()
+{
+#if SPT_ENABLE_NSIGHT_AFTERMATH
+	trackerInstnace.DisableAddressBindingTracking();
+#endif // SPT_ENABLE_NSIGHT_AFTERMATH
+}
+
+void GPUCrashTracker::OnObjectNamed(Uint64 object, const char* name)
+{
+#if SPT_ENABLE_NSIGHT_AFTERMATH
+	trackerInstnace.OnObjectNamed(object, name);
 #endif // SPT_ENABLE_NSIGHT_AFTERMATH
 }
 

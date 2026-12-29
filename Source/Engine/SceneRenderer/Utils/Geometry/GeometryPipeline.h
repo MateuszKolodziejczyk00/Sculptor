@@ -22,18 +22,28 @@ namespace spt::rsc
 {
 class ViewRenderingSpec;
 struct GeometryPassDataCollection;
-struct GeometryBatch;
 } // spt::rsc
 
 
 namespace spt::rsc::gp
 {
 
+// What the geometry batches of a view required in its last frames, read back from the GPU
+struct ViewFeedback
+{
+	lib::StaticArray<std::atomic<Uint32>, mat::maxDrawBatchesNum> elementsNums         = {};
+	lib::StaticArray<std::atomic<Uint32>, mat::maxDrawBatchesNum> occludedMeshletsNums = {};
+};
+
+
 struct GeometryPassParams
 {
 	ViewRenderingSpec& viewSpec;
 
 	const GeometryPassDataCollection& geometryPassData;
+
+	// Shared with the readback jobs, which can outlive the view
+	const lib::SharedRef<ViewFeedback>& feedback;
 
 	rg::RGTextureViewHandle historyHiZ;
 	rg::RGTextureViewHandle depth;
@@ -76,7 +86,7 @@ public:
 
 	virtual void                 Prologue(rg::RenderGraphBuilder& graphBuilder, const GeometryPassParams& geometryPassParams) const { }
 	virtual RenderPassDefinition CreateRenderPassDefinition(rg::RenderGraphBuilder& graphBuilder, const GeometryPassParams& geometryPassParams, EGeometryPass pass) const = 0;
-	virtual rdr::PipelineStateID CreatePipelineForBatch(const GeometryPassParams& geometryPassParams, const GeometryBatch& batch, EGeometryPass pass) const = 0;
+	virtual rdr::PipelineStateID CreatePipelineForBatch(const GeometryPassParams& geometryPassParams, const mat::GeometryBatchPermutation& batch, EGeometryPass pass) const = 0;
 };
 
 
@@ -87,9 +97,9 @@ public:
 
 
 BEGIN_SHADER_STRUCT(GeometryPipelinePermutation)
-	SHADER_STRUCT_FIELD(GeometryBatchPermutation, BATCH)
-	SHADER_STRUCT_FIELD(Int32,                    GEOMETRY_PASS_IDX)
-	SHADER_STRUCT_FIELD(lib::HashedString,        GEOMETRY_PIPELINE_SHADER)
+	SHADER_STRUCT_FIELD(mat::GeometryBatchPermutation, BATCH)
+	SHADER_STRUCT_FIELD(Int32,                         GEOMETRY_PASS_IDX)
+	SHADER_STRUCT_FIELD(lib::HashedString,             GEOMETRY_PIPELINE_SHADER)
 END_SHADER_STRUCT();
 
 

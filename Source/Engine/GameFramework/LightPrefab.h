@@ -31,7 +31,7 @@ struct PrefabLightEntityDefinition : public GamePrefabEntityDefinition
 	virtual lib::RuntimeTypeInfo    GetType() const override { return lib::TypeInfo<PrefabLightEntityDefinition>(); }
 	virtual lib::DynamicArray<Byte> Compile(as::PrefabCompiler& compiler) const override;
 
-	static void Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData);
+	static void Spawn(const EntitySpawnParams& params);
 
 	virtual void Serialize(srl::Serializer& serializer) override
 	{
@@ -75,8 +75,6 @@ struct LightEntity
 	{
 		rsc::LocalLightHandle light;
 	} render;
-
-	LightEntityHandle next;
 };
 
 
@@ -84,10 +82,12 @@ struct WorldLights
 {
 	WorldLights()
 		: entities("World_LightEntitiesPool")
+		, ranges("World_LightEntityRangesPool")
 	{
 	}
 
 	lib::PagedGenerationalPool<LightEntity> entities;
+	EntityRanges<LightEntityHandle> ranges;
 };
 
 } // spt::gf

@@ -8,7 +8,7 @@
 [[shader_params(RenderSceneConstants, SCENE)]]
 [[shader_params(GPURenderView, VIEW)]]
 
-[[shader_params(GeometryGPUBatchData, PARAMS_GEOMETRY_BATCH)]]
+[[shader_params(GeometryGPUBatchData, BATCH)]]
 
 [[shader_params(GeometryCullingParams, PARAMS_GEOMETRY_CULLING)]]
 
@@ -81,9 +81,11 @@ void CullSubmeshesCS(CS_INPUT input)
 	const uint batchElementIdx = occludedBatchElem.batchElemIdx;
 #endif // GEOMETRY_PASS_IDX
 
-	if(batchElementIdx < PARAMS_GEOMETRY_BATCH->elementsNum)
+	const uint elementsNum = min(BATCH->elementsNums[BATCH->batchIdx], BATCH->elementsCapacity);
+
+	if(batchElementIdx < elementsNum)
 	{
-		const GeometryBatchElement batchElement = PARAMS_GEOMETRY_BATCH->batchElements[batchElementIdx];
+		const GeometryBatchElement batchElement = BATCH->batchElements[BATCH->elementsOffset + batchElementIdx];
 		const SubmeshGPUData submesh            = batchElement.submeshPtr.Load();
 		const RenderEntityGPUData entityData    = batchElement.entityPtr.Load();
 

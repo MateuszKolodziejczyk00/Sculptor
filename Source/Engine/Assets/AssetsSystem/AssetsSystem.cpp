@@ -57,6 +57,7 @@ CreateResult AssetsSystem::CreateAsset(const AssetInitializer& initializer)
 	SPT_PROFILER_FUNCTION();
 
 	AssetHandle assetInstance;
+	js::Job initJob;
 
 	{
 		lib::LockGuard lock(m_assetsSystemLock);
@@ -105,10 +106,12 @@ CreateResult AssetsSystem::CreateAsset(const AssetInitializer& initializer)
 		{
 			return CreateResult(ECreateError::CompilationFailed);
 		}
+
+		const Bool forceRecompile = true;
+		initJob = CreateInitializationJob(assetInstance, forceRecompile);
 	}
 
-	const Bool forceRecompile = true;
-	ScheduleAssetInitialization(assetInstance, forceRecompile);
+	initJob.Start();
 
 	return CreateResult(std::move(assetInstance));
 }
@@ -454,7 +457,7 @@ AssetHandle AssetsSystem::CreateAssetInstance(const AssetInstanceDefinition& def
 	return factory.CreateAsset(*this, definition);
 }
 
-void AssetsSystem::ScheduleAssetInitialization(const AssetHandle& assetInstance, Bool forceRecompile)
+js::Job AssetsSystem::CreateInitializationJob(const AssetHandle& assetInstance, Bool forceRecompile)
 {
 	Bool isCompiled = false;
 
@@ -483,7 +486,8 @@ void AssetsSystem::ScheduleAssetInitialization(const AssetHandle& assetInstance,
 										 });
 
 	assetInstance->AssignInitializationJob(initJob);
-	initJob.Start();
+
+	return initJob;
 }
 
 lib::DynamicArray<AssetHandle> AssetsSystem::GetLoadedAssetsList_Locked() const
@@ -595,6 +599,7 @@ LoadResult<> AssetsSystem::LoadAssetImpl(ResourcePathID pathID, const LoadAssetO
 	}
 
 	AssetHandle assetInstance;
+	js::Job initJob;
 
 	{
 		lib::LockGuard lock(m_assetsSystemLock);
@@ -648,11 +653,12 @@ LoadResult<> AssetsSystem::LoadAssetImpl(ResourcePathID pathID, const LoadAssetO
 		m_loadedAssets[pathID] = assetInstance.Get();
 	
 		assetInstance->AssignData(std::move(assetData));
+
+		// Assigned before the lock is released, so other loaders of this asset never see it without its initialization job
+		initJob = CreateInitializationJob(assetInstance, options.forceRecompile);
 	}
 
-	SPT_CHECK(assetInstance.IsValid());
-
-	ScheduleAssetInitialization(assetInstance, options.forceRecompile);
+	initJob.Start();
 
 	return LoadResult(AssetHandle(std::move(assetInstance)));
 }

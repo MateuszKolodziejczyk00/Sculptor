@@ -1,0 +1,28 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::PBRMaterialDefinition",
+            "spt::as::MaterialTypeInfo"
+        ],
+        "spt::as::MaterialTypeInfo": {
+            "MaterialType": "spt::as::PBRMaterialInstance"
+        },
+        "spt::as::PBRMaterialDefinition": {
+            "BaseColorFactor": [
+                8.086,
+                0.691,
+                1.208
+            ],
+            "MetallicFactor": 0.0,
+            "RoughnessFactor": 0.35,
+            "EmissionFactor": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "BaseColorTexPath": "../Textures/Holes_BaseColor.png",
+            "CustomOpacity": true
+        }
+    },
+    "Type": "spt::as::MaterialAsset"
+}

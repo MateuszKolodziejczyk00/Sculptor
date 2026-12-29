@@ -15,10 +15,12 @@ struct VolumetricFogParams
 		, farPlane(0.f)
 	{ }
 
-	rg::RGTextureViewHandle participatingMediaTextureView;
+	rg::RGTextureViewHandle extinctionTextureView;
+	rg::RGTextureViewHandle albedoTextureView;
 	rg::RGTextureViewHandle indirectInScatteringTextureView;
 	rg::RGTextureViewHandle inScatteringTextureView;
 	rg::RGTextureViewHandle integratedInScatteringTextureView;
+	rg::RGTextureViewHandle integratedOpticalDepthTextureView;
 
 	rg::RGTextureViewHandle directionalLightShadowTerm;
 	rg::RGTextureViewHandle historyDirectionalLightShadowTerm;

@@ -4,6 +4,8 @@
 #include "SculptorCoreTypes.h"
 #include "ECSRegistry.h"
 #include "Material.h"
+#include "MaterialDrawTypes.h"
+#include "Containers/InlineDynamicArray.h"
 #include "MaterialFactory.h"
 #include "Shaders/ShaderTypes.h"
 #include "Common/ShaderCompilerTypes.h"
@@ -72,12 +74,20 @@ public:
 	template<typename TMaterialData>
 	void UpdateMaterialData(ecs::EntityHandle material, const TMaterialData& materialData);
 
+	const MaterialProxyComponent& GetMaterialProxy(MaterialHandle material) const { return material.get<const MaterialProxyComponent>(); }
+
 	const lib::DynamicArray<MaterialShader>&        GetMaterialShaders() const;
 	const lib::DynamicArray<RTHitGroupPermutation>& GetRTHitGroups() const;
 	Uint32 GetRTHitGroupIdx(const RTHitGroupPermutation& hitGroupPermutation) const;
 
 	template<typename THitGroup>
 	lib::DynamicArray<THitGroup> GetRTHitGroups() const;
+
+	// Raised when a definition update changes the emissive parameter of an existing material
+	Uint32 GetEmissiveParamsVersion() const { return m_emissiveParamsVersion.load(); }
+
+	lib::Span<const GeometryBatchPermutation> GetGeometryBatches() const { return m_geometryBatches; }
+	lib::Span<const MaterialBatchPermutation> GetMaterialBatches() const { return m_materialBatches; }
 
 	const lib::DynamicArray<lib::HashedString>& GetMaterialDataStructNames() const;
 
@@ -86,6 +96,8 @@ private:
 	ecs::EntityHandle CreateMaterial(const MaterialDefinition& materialDef, ecs::EntityHandle shaderEntity, const Byte* materialData, Uint64 dataSize, lib::HashedString dataStructName, const MaterialFeatures& features);
 
 	ecs::EntityHandle GetOrCreateShaderEntity(lib::HashedString materialDataStruct);
+
+	void UpdateMaterialDraw(ecs::EntityHandle material);
 
 	void UpdateMaterialData(ecs::EntityHandle material, const Byte* materialData, Uint64 dataSize);
 
@@ -98,6 +110,13 @@ private:
 	lib::DynamicArray<MaterialShader>         m_materialShaders;
 	lib::DynamicArray<RTHitGroupPermutation > m_hitGroups;
 	lib::HashMap<RTHitGroupPermutation, Uint32, rdr::ShaderStructHasher<RTHitGroupPermutation>> m_hitGroupToIdx;
+
+	// Batches of existing materials. A batch is added when the first material needs it and keeps its index.
+	// Fixed capacity, so the renderer can read them while a loading thread adds one
+	lib::InlineDynamicArray<GeometryBatchPermutation, maxDrawBatchesNum> m_geometryBatches;
+	lib::InlineDynamicArray<MaterialBatchPermutation, maxDrawBatchesNum> m_materialBatches;
+
+	std::atomic<Uint32> m_emissiveParamsVersion = 0u;
 
 	MaterialDefaultShadersConfig m_defaultShadersConfig;
 	lib::HashMap<lib::HashedString, ecs::EntityHandle> m_defaultShadersEntities;

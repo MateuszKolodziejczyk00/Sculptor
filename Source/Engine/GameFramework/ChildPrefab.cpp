@@ -76,9 +76,11 @@ lib::TypeID PrefabChildEntityDefinition::GetParameterType(const as::PrefabParame
 	return paramType;
 }
 
-void PrefabChildEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData)
+void PrefabChildEntityDefinition::Spawn(const EntitySpawnParams& params)
 {
-	const CompiledChildEntity& compiledChild = *reinterpret_cast<const CompiledChildEntity*>(compiledData.data());
+	SpawnContext& context = params.context;
+
+	const CompiledChildEntity& compiledChild = *reinterpret_cast<const CompiledChildEntity*>(params.compiledData.data());
 
 	const as::PrefabAssetHandle prefabAsset = context.assetsSystem.GetLoadedAsset<as::PrefabAsset>(compiledChild.prefab);
 	if (!prefabAsset.IsValid())
@@ -87,27 +89,9 @@ void PrefabChildEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx,
 		return;
 	}
 
-	const Transform& parent = context.transform;
-	const Transform& local  = compiledChild.transform;
+	const PrefabInstanceHandle parentHandle = context.world.prefabs.instances.GetHandle(&context.prefabInstance);
 
-	const math::Quaternionf parentRotation = math::Utils::EulerToQuaternionDegrees(parent.rotation.x(), parent.rotation.y(), parent.rotation.z());
-	const math::Quaternionf localRotation  = math::Utils::EulerToQuaternionDegrees(local.rotation.x(), local.rotation.y(), local.rotation.z());
-
-	const math::Vector3f eulerAngles = (parentRotation * localRotation).toRotationMatrix().eulerAngles(0, 1, 2);
-
-	const PrefabInstanceHandle childHandle = context.world.SpawnPrefab(prefabAsset,
-																	   SpawnParams
-																	   {
-																		   .location = parent.location + parentRotation * parent.scale.cwiseProduct(local.location),
-																		   .rotation = math::Vector3f(math::Utils::RadiansToDegrees(eulerAngles.x()), math::Utils::RadiansToDegrees(eulerAngles.y()), math::Utils::RadiansToDegrees(eulerAngles.z())),
-																		   .scale    = parent.scale.cwiseProduct(local.scale)
-																	   });
-	SPT_CHECK(childHandle.IsValid());
-
-	context.world.prefabs.instances.GetRef(childHandle).next = context.prefabInstance.child;
-	context.prefabInstance.child = childHandle;
-
-	context.world.entities.SetTypedEntity(context.prefabInstance.entities, entityIdx, childHandle);
+	const PrefabInstanceHandle childHandle = context.world.SpawnChildPrefab(parentHandle, params.idxInType, prefabAsset, compiledChild.transform);
 
 	const SetParameterContext childContext
 	{
@@ -115,20 +99,21 @@ void PrefabChildEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx,
 		.prefabInstance = context.world.prefabs.instances.GetRef(childHandle)
 	};
 
-	const lib::Span<const as::CompiledPrefabOverride> overrides(reinterpret_cast<const as::CompiledPrefabOverride*>(compiledData.data() + sizeof(CompiledChildEntity)), compiledChild.overridesNum);
+	const lib::Span<const as::CompiledPrefabOverride> overrides(reinterpret_cast<const as::CompiledPrefabOverride*>(params.compiledData.data() + sizeof(CompiledChildEntity)), compiledChild.overridesNum);
 	for (const as::CompiledPrefabOverride& paramOverride : overrides)
 	{
 		const as::PrefabParameterTypeMetaData* typeMetaData = as::GetPrefabParameterType(paramOverride.valueType);
 		SPT_CHECK(!!typeMetaData);
 
-		const lib::Span<const Byte> paramData = compiledData.subspan(paramOverride.dataOffset, paramOverride.dataSize);
+		const lib::Span<const Byte> paramData = params.compiledData.subspan(paramOverride.dataOffset, paramOverride.dataSize);
 		typeMetaData->applier(context.assetsSystem, *prefabAsset, &childContext, paramOverride.paramKey, paramData);
 	}
 }
 
 void PrefabChildEntityDefinition::ApplyParameter(const SetParameterContext& context, const as::CompiledPrefabBinding& binding, const as::PrefabParameterPayload& payload)
 {
-	const PrefabInstanceHandle childHandle = context.world.entities.GetTypedEntityHandle<PrefabInstanceHandle>(context.prefabInstance.entities, binding.entityIdx);
+	const Uint32 idxInType = context.prefabInstance.prefab->GetIdxInType(binding.entityIdx);
+	const PrefabInstanceHandle childHandle = context.world.prefabs.ranges.GetRef(context.prefabInstance.children, idxInType);
 	SPT_CHECK(childHandle.IsValid());
 
 	const PrefabInstance& childInstance = context.world.prefabs.instances.GetRef(childHandle);

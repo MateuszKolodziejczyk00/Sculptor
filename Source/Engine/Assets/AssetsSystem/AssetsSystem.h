@@ -185,7 +185,8 @@ private:
 
 	AssetHandle CreateAssetInstance(const AssetInstanceDefinition& initializer);
 
-	void ScheduleAssetInitialization(const AssetHandle& assetInstance, Bool forceRecompile);
+	// Returns deferred job, already assigned to the asset
+	js::Job CreateInitializationJob(const AssetHandle& assetInstance, Bool forceRecompile);
 
 	lib::DynamicArray<AssetHandle> GetLoadedAssetsList_Locked() const;
 

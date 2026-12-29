@@ -13,6 +13,12 @@ function SculptorLib:SetupConfiguration(configuration, platform)
     self:AddPublicDefine("WITH_LOGGER=1")
 
     self:AddPublicDefine("DO_CHECKS=1")
+
+    if configuration == EConfiguration.Release then
+        self:AddPublicDefine("SPT_ENABLE_MEMORY_TRACKING=0")
+    else
+        self:AddPublicDefine("SPT_ENABLE_MEMORY_TRACKING=1")
+    end
 end
 
 SculptorLib:SetupProject()

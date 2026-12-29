@@ -14,14 +14,16 @@ class ShaderDebugCommandsExecutor;
 
 BEGIN_SHADER_STRUCT(ShaderDebugCommandBufferParams)
 	SHADER_STRUCT_FIELD(math::Vector2f,                    mouseUV)
-	SHADER_STRUCT_FIELD(math::Vector2i,                    mousePositionHalfRes)
+	SHADER_STRUCT_FIELD(math::Vector2u,                    viewportSize)
 	SHADER_STRUCT_FIELD(Uint32,                            bufferSize)
 	SHADER_STRUCT_FIELD(GPUDebugRendererData,              dynamicDebugRendererData)
 	SHADER_STRUCT_FIELD(GPUDebugRendererData,              persistentDebugRendererData)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,        debugCommandsBuffer)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,        debugCommandsBufferOffset)
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, debugOutputTexture) // HDR
-	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, debugOnScreenOutputTexture) // LDR
+	SHADER_STRUCT_FIELD(gfx::UAVTexture2D<math::Vector4f>, overlayTexture)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,        uiState)
+	SHADER_STRUCT_FIELD(math::Vector2i,                    uiMousePixel)
+	SHADER_STRUCT_FIELD(math::Vector3u,                    uiMouseButtons) // Left, right, left just pressed
 END_SHADER_STRUCT();
 
 
@@ -36,6 +38,9 @@ struct ShaderDebugParameters
 	math::Vector2f mouseUV = {};
 	math::Vector2u viewportSize  = {};
 	Bool           resetPersistentDebugGeometry = false;
+	math::Vector2i uiMousePixel = math::Vector2i::Constant(-100); // Means "no mouse" in ShaderToHuman
+	math::Vector3u uiMouseButtons = math::Vector3u::Zero();
+	Bool           resetUIState = false;
 };
 
 
@@ -50,7 +55,7 @@ public:
 
 	void BindCommandsExecutor(lib::SharedPtr<ShaderDebugCommandsExecutor> commandsExecutor);
 
-	const lib::SharedPtr<rdr::TextureView>& GetDebugOutputTexture() const { return m_debugOnScreenOutputTexture; }
+	const lib::SharedPtr<rdr::TextureView>& GetDebugOverlayTexture() const { return m_debugOverlayTexture; }
 
 	DebugRenderer& GetDynamicDebugRenderer() { return *m_dynamicDebugRenderer; }
 	DebugRenderer& GetPersistentDebugRenderer() { return *m_persistentDebugRenderer; }
@@ -63,7 +68,8 @@ private:
 	void CleanupResources();
 
 	void                        PrepareBuffers(rg::RenderGraphBuilder& graphBuilder);
-	void                        PrepareDebugOutputTexture(rg::RenderGraphBuilder& graphBuilder, const ShaderDebugParameters& debugParameters);
+	void                        PrepareUIState(rg::RenderGraphBuilder& graphBuilder, const ShaderDebugParameters& debugParameters);
+	void                        PrepareDebugOverlayTexture(rg::RenderGraphBuilder& graphBuilder, const ShaderDebugParameters& debugParameters);
 	lib::SharedRef<rdr::Buffer> ExtractData(rg::RenderGraphBuilder& graphBuilder, const lib::SharedRef<rdr::Buffer>& sourceBuffer);
 
 	void ScheduleCommandsExecution(rg::RenderGraphBuilder& graphBuilder, const lib::SharedRef<rdr::Buffer>& commands, const lib::SharedRef<rdr::Buffer>& size) const;
@@ -71,8 +77,10 @@ private:
 	lib::SharedPtr<rdr::Buffer> m_debugCommandsBuffer;
 	lib::SharedPtr<rdr::Buffer> m_debugCommandsBufferOffset;
 
-	lib::SharedPtr<rdr::TextureView> m_debugOutputTexture;
-	lib::SharedPtr<rdr::TextureView> m_debugOnScreenOutputTexture;
+	lib::SharedPtr<rdr::Buffer> m_uiStateBuffer;
+	Bool                        m_isUIStateInitialized = false;
+
+	lib::SharedPtr<rdr::TextureView> m_debugOverlayTexture;
 
 	lib::UniquePtr<DebugRenderer> m_dynamicDebugRenderer;
 	lib::UniquePtr<DebugRenderer> m_persistentDebugRenderer;
@@ -92,7 +100,7 @@ public:
 	DebugRenderer& GetDynamicDebugRenderer() const { return ShaderDebugUtils::Get().GetDynamicDebugRenderer(); }
 	DebugRenderer& GetPersistentDebugRenderer() const { return ShaderDebugUtils::Get().GetPersistentDebugRenderer(); }
 
-	const lib::SharedPtr<rdr::TextureView>& GetDebugOutputTexture() const { return ShaderDebugUtils::Get().GetDebugOutputTexture(); }
+	const lib::SharedPtr<rdr::TextureView>& GetDebugOverlayTexture() const { return ShaderDebugUtils::Get().GetDebugOverlayTexture(); }
 
 private:
 

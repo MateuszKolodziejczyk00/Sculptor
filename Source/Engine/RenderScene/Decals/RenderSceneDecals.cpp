@@ -77,15 +77,6 @@ void RenderSceneDecals::UpdateGPUData(rg::RenderGraphBuilder& graphBuilder)
 	GPUDecal emptyDecal;
 	emptyDecal.sortKey = s_invalidSortKey;
 
-	decals.Flush([&](DecalHandle handle, DecalData&)
-	{
-		if (handle.idx < m_slotsNum)
-		{
-			updatedSlots.EmplaceBack(handle.idx);
-			updatedDecals.EmplaceBack(emptyDecal);
-		}
-	});
-
 	const lib::HashedString decalMaterialDataStructName = MaterialDecalData::GetStructName();
 
 	decals.ForEachDirty([&](DecalHandle handle, const DecalData& decal)
@@ -104,6 +95,15 @@ void RenderSceneDecals::UpdateGPUData(rg::RenderGraphBuilder& graphBuilder)
 		updatedDecals.EmplaceBack(gpuDecal);
 
 		m_slotsNum = std::max(m_slotsNum, handle.idx + 1u);
+	});
+
+	decals.Flush([&](DecalHandle handle, DecalData&)
+	{
+		if (handle.idx < m_slotsNum)
+		{
+			updatedSlots.EmplaceBack(handle.idx);
+			updatedDecals.EmplaceBack(emptyDecal);
+		}
 	});
 
 	if (!updatedSlots.empty())

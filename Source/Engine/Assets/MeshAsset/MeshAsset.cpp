@@ -25,6 +25,8 @@ struct MeshDerivedDataHeader
 
 	Uint32 submeshesNum = 0u;
 
+	Real32 rayTracingImportance = 1.f;
+
 	void Serialize(srl::Serializer& serializer)
 	{
 		serializer.Serialize("MeshletsOffset", meshletsOffset);
@@ -34,6 +36,8 @@ struct MeshDerivedDataHeader
 		serializer.Serialize("BoundingSphereRadius", boundingSphereRadius);
 
 		serializer.Serialize("SubmeshesNum", submeshesNum);
+
+		serializer.Serialize("RayTracingImportance", rayTracingImportance);
 	}
 };
 
@@ -149,6 +153,8 @@ Bool MeshAsset::Compile()
 
 	header.submeshesNum = static_cast<Uint32>(meshDef.GetSubmeshes().size());
 
+	header.rayTracingImportance = sourceDef.rayTracingImportance;
+
 	CreateDerivedData(*this, header, meshDef.blobView);
 
 	return true;
@@ -171,7 +177,10 @@ void MeshAsset::OnInitialize()
 	uploadRequest->dd = meshDD;
 	queue.RequestUpload(std::move(uploadRequest));
 
-	if (rdr::GPUApi::IsRayTracingEnabled())
+	m_rayTracingImportance = meshDD->header.rayTracingImportance;
+	SPT_CHECK(m_rayTracingImportance >= 0.f);
+
+	if (rdr::GPUApi::IsRayTracingEnabled() && m_rayTracingImportance > 0.f)
 	{
 		lib::UniquePtr<MeshBLASBuildRequest> blasBuildRequest = lib::MakeUnique<MeshBLASBuildRequest>();
 		blasBuildRequest->renderMesh = m_renderMesh;

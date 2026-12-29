@@ -35,17 +35,22 @@ void ShaderDebugUtils::Bind(rg::RenderGraphBuilder& graphBuilder, const ShaderDe
 
 	PrepareBuffers(graphBuilder);
 
-	PrepareDebugOutputTexture(graphBuilder, debugParameters);
+	PrepareUIState(graphBuilder, debugParameters);
+
+	PrepareDebugOverlayTexture(graphBuilder, debugParameters);
 
 	ShaderDebugCommandBufferParams shaderParams;
 	shaderParams.mouseUV                     = debugParameters.mouseUV;
+	shaderParams.viewportSize                = debugParameters.viewportSize;
 	shaderParams.bufferSize                  = static_cast<Uint32>(m_debugCommandsBuffer->GetSize());
 	shaderParams.dynamicDebugRendererData    = m_dynamicDebugRenderer->GetGPUDebugRendererData();
 	shaderParams.persistentDebugRendererData = m_persistentDebugRenderer->GetGPUDebugRendererData();
 	shaderParams.debugCommandsBuffer         = m_debugCommandsBuffer->GetFullView();
 	shaderParams.debugCommandsBufferOffset   = m_debugCommandsBufferOffset->GetFullView();
-	shaderParams.debugOutputTexture          = m_debugOutputTexture;
-	shaderParams.debugOnScreenOutputTexture  = m_debugOnScreenOutputTexture;
+	shaderParams.overlayTexture              = m_debugOverlayTexture;
+	shaderParams.uiState                     = m_uiStateBuffer->GetFullView();
+	shaderParams.uiMousePixel                = debugParameters.uiMousePixel;
+	shaderParams.uiMouseButtons              = debugParameters.uiMouseButtons;
 
 	graphBuilder.BindShaderParam(graphBuilder.CreateGPUData(shaderParams));
 }
@@ -83,6 +88,13 @@ ShaderDebugUtils::ShaderDebugUtils()
 	debugCommandsBufferOffsetDefinition.usage = lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferSrc, rhi::EBufferUsage::TransferDst);
 	m_debugCommandsBufferOffset = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("ShaderDebugCommandBufferOffset"), debugCommandsBufferOffsetDefinition, rhi::EMemoryUsage::GPUOnly);
 
+	// Must match layout in DebugScreen.hlsli
+	constexpr Uint32 uiInteractionStateSize = 4u;
+	constexpr Uint32 uiSlotsNum             = 64u;
+
+	const rhi::BufferDefinition uiStateBufferDefinition(sizeof(Uint32) * (uiInteractionStateSize + uiSlotsNum), lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst));
+	m_uiStateBuffer = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("Shader Debug UI State"), uiStateBufferDefinition, rhi::EMemoryUsage::GPUOnly);
+
 	InitializeDefaultExecutors();
 
 	m_dynamicDebugRenderer = std::make_unique<DebugRenderer>("Dynamic");
@@ -108,9 +120,9 @@ void ShaderDebugUtils::CleanupResources()
 
 	m_debugCommandsBuffer.reset();
 	m_debugCommandsBufferOffset.reset();
+	m_uiStateBuffer.reset();
 
-	m_debugOutputTexture.reset();
-	m_debugOnScreenOutputTexture.reset();
+	m_debugOverlayTexture.reset();
 
 	m_dynamicDebugRenderer.reset();
 	m_persistentDebugRenderer.reset();
@@ -125,28 +137,37 @@ void ShaderDebugUtils::PrepareBuffers(rg::RenderGraphBuilder& graphBuilder)
 	graphBuilder.FillBuffer(RG_DEBUG_NAME("Zero Debug Commands Buffer Offset"), debugCommandsBufferView, 0, debugCommandsBufferView->GetSize(), 0);
 }
 
-void ShaderDebugUtils::PrepareDebugOutputTexture(rg::RenderGraphBuilder& graphBuilder, const ShaderDebugParameters& debugParameters)
+void ShaderDebugUtils::PrepareUIState(rg::RenderGraphBuilder& graphBuilder, const ShaderDebugParameters& debugParameters)
 {
 	SPT_PROFILER_FUNCTION();
 
-	const math::Vector2u currentDebugTextureRes = m_debugOutputTexture ? m_debugOutputTexture->GetResolution2D() : math::Vector2u(0, 0);
-	if (currentDebugTextureRes.x() < debugParameters.viewportSize.x() || currentDebugTextureRes.y() < debugParameters.viewportSize.y())
-	{
-		rhi::TextureDefinition debugOutputTextureDefinition;
-		debugOutputTextureDefinition.resolution = debugParameters.viewportSize;
-		debugOutputTextureDefinition.format     = rhi::EFragmentFormat::RGBA32_S_Float;
-		debugOutputTextureDefinition.usage      = lib::Flags(rhi::ETextureUsage::StorageTexture, rhi::ETextureUsage::TransferSource, rhi::ETextureUsage::TransferDest);
-		m_debugOutputTexture = rdr::ResourcesManager::CreateTextureView(RENDERER_RESOURCE_NAME("Shader Debug Output Texture"), debugOutputTextureDefinition, rhi::EMemoryUsage::GPUOnly);
+	const rg::RGBufferViewHandle uiStateView = graphBuilder.AcquireExternalBufferView(m_uiStateBuffer->GetFullView());
+	uiStateView->SetNonDeterministic(); // Keeps it out of render tests hashes of all render passes
 
-		debugOutputTextureDefinition.format = rhi::EFragmentFormat::RGBA8_UN_Float;
-		m_debugOnScreenOutputTexture = rdr::ResourcesManager::CreateTextureView(RENDERER_RESOURCE_NAME("Shader Debug On Screen Output Texture"), debugOutputTextureDefinition, rhi::EMemoryUsage::GPUOnly);
+	if (!m_isUIStateInitialized || debugParameters.resetUIState)
+	{
+		graphBuilder.FillFullBuffer(RG_DEBUG_NAME("Reset Shader Debug UI State"), uiStateView, 0u);
+		m_isUIStateInitialized = true;
+	}
+}
+
+void ShaderDebugUtils::PrepareDebugOverlayTexture(rg::RenderGraphBuilder& graphBuilder, const ShaderDebugParameters& debugParameters)
+{
+	SPT_PROFILER_FUNCTION();
+
+	const math::Vector2u currentTextureRes = m_debugOverlayTexture ? m_debugOverlayTexture->GetResolution2D() : math::Vector2u(0, 0);
+	if (currentTextureRes.x() < debugParameters.viewportSize.x() || currentTextureRes.y() < debugParameters.viewportSize.y())
+	{
+		rhi::TextureDefinition overlayTextureDefinition;
+		overlayTextureDefinition.resolution = debugParameters.viewportSize;
+		overlayTextureDefinition.format     = rhi::EFragmentFormat::RGBA8_UN_Float;
+		overlayTextureDefinition.usage      = lib::Flags(rhi::ETextureUsage::StorageTexture, rhi::ETextureUsage::SampledTexture, rhi::ETextureUsage::TransferDest);
+		m_debugOverlayTexture = rdr::ResourcesManager::CreateTextureView(RENDERER_RESOURCE_NAME("Shader Debug Overlay Texture"), overlayTextureDefinition, rhi::EMemoryUsage::GPUOnly);
 	}
 
-	const rg::RGTextureViewHandle debugOutputTextureView = graphBuilder.AcquireExternalTextureView(m_debugOutputTexture);
-	graphBuilder.ClearTexture(RG_DEBUG_NAME("Clear Debug Output Texture"), debugOutputTextureView, rhi::ClearColor(0.f, 0.f, 0.f, 0.f));
-
-	const rg::RGTextureViewHandle debugOnScreenOutputTextureView = graphBuilder.AcquireExternalTextureView(m_debugOnScreenOutputTexture);
-	graphBuilder.ClearTexture(RG_DEBUG_NAME("Clear Debug Output Texture"), debugOnScreenOutputTextureView, rhi::ClearColor(0.f, 0.f, 0.f, 0.f));
+	const rg::RGTextureViewHandle debugOverlayTextureView = graphBuilder.AcquireExternalTextureView(m_debugOverlayTexture);
+	debugOverlayTextureView->SetNonDeterministic(); // Overlapping writes. Also keeps it out of render tests hashes of all render passes
+	graphBuilder.ClearTexture(RG_DEBUG_NAME("Clear Debug Overlay Texture"), debugOverlayTextureView, rhi::ClearColor(0.f, 0.f, 0.f, 0.f));
 }
 
 lib::SharedRef<rdr::Buffer> ShaderDebugUtils::ExtractData(rg::RenderGraphBuilder& graphBuilder, const lib::SharedRef<rdr::Buffer>& sourceBuffer)

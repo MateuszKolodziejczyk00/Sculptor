@@ -83,7 +83,7 @@ struct MeshDefinition
 };
 
 
-class RenderMesh : public lib::MTRefCounted, public RayTracingGeometryProvider
+class RenderMesh : public lib::MTRefCounted
 {
 public:
 
@@ -100,12 +100,11 @@ public:
 	Real32         GetBoundingSphereRadius() const { return m_boundingSphereRadius; }
 
 	SubmeshGPUPtr GetSubmeshesGPUPtr() const { return m_submeshesPtr; }
+	MeshGPUPtr    GetMeshGPUPtr() const { return m_meshPtr; }
 
 	lib::Span<const SubmeshRenderingDefinition> GetSubmeshes() const { return m_submeshRenderingDefs; }
 
-	// Begin RayTracingGeometryProvider interface
-	virtual lib::Span<const RayTracingGeometryDefinition> GetRayTracingGeometries() const override { return m_rtGeometries; }
-	// End RayTracingGeometryProvider interface
+	const RTGeometriesRange& GetRTGeometriesRange() const { return m_rtGeometriesRange; }
 
 private:
 
@@ -113,9 +112,11 @@ private:
 	Real32         m_boundingSphereRadius;
 
 	SubmeshGPUPtr m_submeshesPtr; // points to first submesh of this mesh in global submeshes array
+	MeshGPUPtr    m_meshPtr;
 	lib::DynamicArray<SubmeshRenderingDefinition> m_submeshRenderingDefs;
 
 	lib::DynamicArray<RayTracingGeometryDefinition> m_rtGeometries;
+	RTGeometriesRange                               m_rtGeometriesRange;
 
 	StaticMeshGeometryData m_geometryData;
 };

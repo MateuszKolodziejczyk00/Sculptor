@@ -1,5 +1,8 @@
 #include "Engine.h"
 #include "Paths.h"
+#include "MemoryTracker.h"
+#include "JobSystem.h"
+#include "RTTI.h"
 
 namespace spt::engn
 {
@@ -20,6 +23,12 @@ void Engine::Initialize(const EngineInitializationParams& initializationParams)
 
 	SPT_CHECK(g_engineInstance == nullptr);
 	g_engineInstance = new Engine();
+
+#if SPT_ENABLE_MEMORY_TRACKING
+	MemoryTracker::RegisterModule(lib::GetMemoryArenasRegistry());
+	MemoryTracker::RegisterModule(js::GetMemoryArenasRegistry());
+	MemoryTracker::RegisterModule(rtti::GetMemoryArenasRegistry());
+#endif // SPT_ENABLE_MEMORY_TRACKING
 
 	platf::CmdLineArgs cmdLineArgs = platf::Platform::GetCommandLineArguments();
 	cmdLineArgs.insert(cmdLineArgs.end(), initializationParams.additionalArgs.cbegin(), initializationParams.additionalArgs.cend());
@@ -44,6 +53,10 @@ void Engine::InitializeModule(Engine& engineInstance)
 
 	SPT_CHECK(g_engineInstance == nullptr);
 	g_engineInstance = &engineInstance;
+
+#if SPT_ENABLE_MEMORY_TRACKING
+	MemoryTracker::RegisterModule(lib::GetMemoryArenasRegistry());
+#endif // SPT_ENABLE_MEMORY_TRACKING
 
 	g_engineInstance->GetPluginsManager().InitializePlugins(PluginFactoriesRegistry::GetInstance().GetFactories());
 }

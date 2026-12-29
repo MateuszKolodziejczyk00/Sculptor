@@ -12,6 +12,8 @@
 
 #include "ResourcesManager.h"
 #include "GPUApi.h"
+#include "Types/DescriptorHeap.h"
+#include "Descriptors/DescriptorManager.h"
 
 #include "RenderGraphBuilder.h"
 #include "RGNodeParametersStruct.h"
@@ -121,6 +123,229 @@ DLSSRHIPlugin g_dlssRHIPlugin;
 namespace ngx
 {
 
+// TEST: With VK_EXT_descriptor_heap bound, NGX kernels read our resource heap using NVX image view handles as indices.
+// We intercept NGX Vulkan calls and write descriptors into our heap at those indices.
+// Relies on DescriptorManager allocating texture descriptors from the top of the heap, while driver NVX indices stay low.
+// Note: hooks live in the module that initialized NGX, so this won't survive hot reload of that module
+namespace hooks
+{
+
+// Engine samplers occupy sampler descriptors [0, N) (see GPUApi InitializeSamplerDescriptors)
+constexpr Uint32 engineSamplerDescriptorsNum = 8u;
+
+// Stored in NGXInstance (engine singleton), as hooks are called from module that initialized NGX, which may be different than the one evaluating DLSS
+struct State
+{
+	lib::Lock lock;
+	lib::HashMap<VkImageView, VkImageViewCreateInfo> ngxViews;
+	lib::HashMap<VkSampler, VkSamplerCreateInfo>     ngxSamplers;
+	lib::Span<const rhi::RHITextureView* const> evaluatedViews;
+};
+
+State& GetState();
+
+
+struct EvaluatedViewsScope
+{
+	explicit EvaluatedViewsScope(lib::Span<const rhi::RHITextureView* const> views)
+	{
+		const lib::LockGuard guard(GetState().lock);
+		GetState().evaluatedViews = views;
+	}
+
+	~EvaluatedViewsScope()
+	{
+		const lib::LockGuard guard(GetState().lock);
+		GetState().evaluatedViews = {};
+	}
+};
+
+
+void WriteDescriptorForHandle(VkDevice device, const VkImageViewHandleInfoNVX& info, Uint64 handle)
+{
+	const Bool isStorage = info.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+	SPT_CHECK(isStorage || info.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || info.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+
+	Uint64 textureHandle = handle;
+
+	// Driver encodes sampler only for combined image samplers (sampler passed with other types is ignored)
+	if (info.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+	{
+		// Assumed layout of combined handle: texture index in low 20 bits, sampler index above. Validated against handle queried without sampler
+		VkImageViewHandleInfoNVX textureInfo = info;
+		textureInfo.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+		textureInfo.sampler        = VK_NULL_HANDLE;
+		textureHandle = vkGetImageViewHandleNVX(device, &textureInfo);
+
+		SPT_CHECK_MSG((handle & 0xFFFFFu) == textureHandle, "Unexpected NVX combined handle layout: 0x{:x} (texture handle 0x{:x})", handle, textureHandle);
+
+		const Uint64 samplerIdx = handle >> 20u;
+		const rhi::RHIDescriptorHeap& samplerHeap = rdr::GPUApi::GetSamplerDescriptorHeap().GetRHI();
+		SPT_CHECK_MSG(samplerIdx >= engineSamplerDescriptorsNum && samplerIdx < samplerHeap.GetSamplerDescriptorsNum(),
+					  "NVX sampler index {} overlaps engine samplers or is outside of sampler heap ({} descriptors)", samplerIdx, samplerHeap.GetSamplerDescriptorsNum());
+
+		const lib::LockGuard guard(GetState().lock);
+
+		const auto samplerIt = GetState().ngxSamplers.find(info.sampler);
+		SPT_CHECK_MSG(samplerIt != GetState().ngxSamplers.end(), "NVX handle requested for unknown sampler");
+
+		const lib::Span<Byte> samplerDst = samplerHeap.GetSamplerDescriptorData(static_cast<Uint32>(samplerIdx));
+
+		VkHostAddressRangeEXT samplerAddressRange;
+		samplerAddressRange.address = samplerDst.data();
+		samplerAddressRange.size    = samplerDst.size();
+
+		vkWriteSamplerDescriptorsEXT(device, 1u, &samplerIt->second, &samplerAddressRange);
+	}
+
+	// Texture descriptors occupy first half of resource heap
+	const rhi::RHIDescriptorHeap& resourceHeap = rdr::GPUApi::GetResourceDescriptorHeap().GetRHI();
+	SPT_CHECK_MSG(textureHandle < resourceHeap.GetTextureDescriptorsNum() / 2u, "NVX handle {} is outside of texture descriptors range", textureHandle);
+	SPT_CHECK_MSG(!rdr::GPUApi::GetDescriptorManager().GetTextureView(rdr::ResourceDescriptorIdx(static_cast<Uint32>(textureHandle))),
+				  "NVX handle {} overlaps engine texture descriptor", textureHandle);
+
+	const lib::Span<Byte> dst = resourceHeap.GetTextureDescriptorData(static_cast<Uint32>(textureHandle));
+
+	const lib::LockGuard guard(GetState().lock);
+
+
+	static Bool loggedOnce = false;
+	if (!loggedOnce)
+	{
+		loggedOnce = true;
+		SPT_LOG_INFO(DLSS, "NGX NVX handle interception active ({} tracked NGX views)", GetState().ngxViews.size());
+	}
+
+	if (const auto it = GetState().ngxViews.find(info.imageView); it != GetState().ngxViews.end())
+	{
+		VkImageDescriptorInfoEXT imageDescriptorInfo{ VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT };
+		imageDescriptorInfo.pView  = &it->second;
+		imageDescriptorInfo.layout = VK_IMAGE_LAYOUT_GENERAL;
+
+		VkResourceDescriptorInfoEXT descriptorInfo{ VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT };
+		descriptorInfo.type        = isStorage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+		descriptorInfo.data.pImage = &imageDescriptorInfo;
+
+		VkHostAddressRangeEXT hostAddressRange;
+		hostAddressRange.address = dst.data();
+		hostAddressRange.size    = dst.size();
+
+		vkWriteResourceDescriptorsEXT(device, 1u, &descriptorInfo, &hostAddressRange);
+		return;
+	}
+
+	for (const rhi::RHITextureView* view : GetState().evaluatedViews)
+	{
+		if (view->GetHandle() == info.imageView)
+		{
+			isStorage ? view->CopyUAVDescriptor(dst) : view->CopySRVDescriptor(dst);
+			return;
+		}
+	}
+
+	SPT_CHECK_NO_ENTRY_MSG("NVX handle requested for unknown image view 0x{:x} (type {}, sampler 0x{:x}, handle 0x{:x}, evaluated views {})",
+						   reinterpret_cast<Uint64>(info.imageView), static_cast<Int32>(info.descriptorType), reinterpret_cast<Uint64>(info.sampler), handle, GetState().evaluatedViews.size());
+}
+
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateImageView(VkDevice device, const VkImageViewCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkImageView* pView)
+{
+	const VkResult result = vkCreateImageView(device, pCreateInfo, pAllocator, pView);
+
+	if (result == VK_SUCCESS)
+	{
+		VkImageViewCreateInfo createInfo = *pCreateInfo;
+		createInfo.pNext = nullptr;
+
+		const lib::LockGuard guard(GetState().lock);
+		GetState().ngxViews[*pView] = createInfo;
+	}
+
+	return result;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyImageView(VkDevice device, VkImageView imageView, const VkAllocationCallbacks* pAllocator)
+{
+	{
+		const lib::LockGuard guard(GetState().lock);
+		GetState().ngxViews.erase(imageView);
+	}
+
+	vkDestroyImageView(device, imageView, pAllocator);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateSampler(VkDevice device, const VkSamplerCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkSampler* pSampler)
+{
+	const VkResult result = vkCreateSampler(device, pCreateInfo, pAllocator, pSampler);
+
+	if (result == VK_SUCCESS)
+	{
+		SPT_CHECK_MSG(pCreateInfo->pNext == nullptr, "NGX sampler with pNext chain is not supported");
+
+		const lib::LockGuard guard(GetState().lock);
+		GetState().ngxSamplers[*pSampler] = *pCreateInfo;
+	}
+
+	return result;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroySampler(VkDevice device, VkSampler sampler, const VkAllocationCallbacks* pAllocator)
+{
+	{
+		const lib::LockGuard guard(GetState().lock);
+		GetState().ngxSamplers.erase(sampler);
+	}
+
+	vkDestroySampler(device, sampler, pAllocator);
+}
+
+VKAPI_ATTR uint32_t VKAPI_CALL GetImageViewHandleNVX(VkDevice device, const VkImageViewHandleInfoNVX* pInfo)
+{
+	const uint32_t handle = vkGetImageViewHandleNVX(device, pInfo);
+	WriteDescriptorForHandle(device, *pInfo, handle);
+	return handle;
+}
+
+VKAPI_ATTR uint64_t VKAPI_CALL GetImageViewHandle64NVX(VkDevice device, const VkImageViewHandleInfoNVX* pInfo)
+{
+	const uint64_t handle = vkGetImageViewHandle64NVX(device, pInfo);
+	WriteDescriptorForHandle(device, *pInfo, handle);
+	return handle;
+}
+
+PFN_vkVoidFunction FindHook(const char* name);
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetDeviceProcAddr(VkDevice device, const char* name)
+{
+	const PFN_vkVoidFunction hook = FindHook(name);
+	return hook ? hook : vkGetDeviceProcAddr(device, name);
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetInstanceProcAddr(VkInstance instance, const char* name)
+{
+	const PFN_vkVoidFunction hook = FindHook(name);
+	return hook ? hook : vkGetInstanceProcAddr(instance, name);
+}
+
+PFN_vkVoidFunction FindHook(const char* name)
+{
+	const lib::StringView nameView(name);
+
+	if (nameView == "vkGetDeviceProcAddr")       return reinterpret_cast<PFN_vkVoidFunction>(&GetDeviceProcAddr);
+	if (nameView == "vkGetInstanceProcAddr")     return reinterpret_cast<PFN_vkVoidFunction>(&GetInstanceProcAddr);
+	if (nameView == "vkCreateImageView")         return reinterpret_cast<PFN_vkVoidFunction>(&CreateImageView);
+	if (nameView == "vkDestroyImageView")        return reinterpret_cast<PFN_vkVoidFunction>(&DestroyImageView);
+	if (nameView == "vkCreateSampler")           return reinterpret_cast<PFN_vkVoidFunction>(&CreateSampler);
+	if (nameView == "vkDestroySampler")          return reinterpret_cast<PFN_vkVoidFunction>(&DestroySampler);
+	if (nameView == "vkGetImageViewHandleNVX")   return reinterpret_cast<PFN_vkVoidFunction>(&GetImageViewHandleNVX);
+	if (nameView == "vkGetImageViewHandle64NVX") return reinterpret_cast<PFN_vkVoidFunction>(&GetImageViewHandle64NVX);
+
+	return nullptr;
+}
+
+} // hooks
+
+
 // NGX functions must be called from the same library instance that initalized it. In our case, renderer is a separate dll, that is hot-reloadable
 // so initializing library saves those pointers, so they can be called from any dll
 struct API
@@ -169,6 +394,11 @@ public:
 		return m_isInitialized;
 	}
 
+	hooks::State& GetHooksState()
+	{
+		return m_hooksState;
+	}
+
 private:
 
 	Bool Initialize();
@@ -176,8 +406,16 @@ private:
 
 	API m_api;
 
+	hooks::State m_hooksState;
+
 	Bool m_isInitialized = false;
 };
+
+
+hooks::State& hooks::GetState()
+{
+	return NGXInstance::GetInstance().GetHooksState();
+}
 
 Bool NGXInstance::Initialize()
 {
@@ -195,7 +433,7 @@ Bool NGXInstance::Initialize()
 	NVSDK_NGX_FeatureCommonInfo featureInfo{};
 	featureInfo.LoggingInfo.LoggingCallback     = callback;
 	featureInfo.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_OFF;
-	const NVSDK_NGX_Result initResult = NVSDK_NGX_VULKAN_Init(constants::dlssApplicationID, dlssDataPathW.c_str(), rhi::RHI::GetInstanceHandle(), rhi::RHI::GetPhysicalDeviceHandle(), rhi::RHI::GetDeviceHandle(), nullptr, nullptr, &featureInfo, NVSDK_NGX_Version_API);
+	const NVSDK_NGX_Result initResult = NVSDK_NGX_VULKAN_Init(constants::dlssApplicationID, dlssDataPathW.c_str(), rhi::RHI::GetInstanceHandle(), rhi::RHI::GetPhysicalDeviceHandle(), rhi::RHI::GetDeviceHandle(), &hooks::GetInstanceProcAddr, &hooks::GetDeviceProcAddr, &featureInfo, NVSDK_NGX_Version_API);
 
 	if (initResult != NVSDK_NGX_Result_Success)
 	{
@@ -311,6 +549,12 @@ void EvaluateDLSS(rdr::CommandRecorder& commandRecorder, const DLSSRenderingPara
 	dlssEvalParams.Feature.pInColor    = &inputResouce;
 	dlssEvalParams.Feature.pInOutput   = &outputResouce;
 
+	const rhi::RHITextureView* evaluatedViews[] =
+	{
+		&renderingParams.depth->GetRHI(), &renderingParams.motion->GetRHI(), &renderingParams.exposure->GetRHI(), &renderingParams.inputColor->GetRHI(), &renderingParams.outputColor->GetRHI()
+	};
+	const ngx::hooks::EvaluatedViewsScope evaluatedViewsScope(evaluatedViews);
+
 	const rhi::RHICommandBuffer& rhiCmdBuffer = commandRecorder.GetCommandBuffer()->GetRHI();
 
 	const ngx::API& ngxAPI = ngx::NGXInstance::GetAPI();
@@ -367,6 +611,13 @@ void EvaluateDLSSRR(rdr::CommandRecorder& commandRecorder, const DLSSRenderingPa
 
 	dlssEvalParams.pInColor  = &inputResouce;
 	dlssEvalParams.pInOutput = &outputResouce;
+
+	const rhi::RHITextureView* evaluatedViews[] =
+	{
+		&renderingParams.depth->GetRHI(), &renderingParams.motion->GetRHI(), &renderingParams.exposure->GetRHI(), &renderingParams.inputColor->GetRHI(), &renderingParams.outputColor->GetRHI(),
+		&rayReconstructionParams.diffuseAlbedo->GetRHI(), &rayReconstructionParams.specularAlbedo->GetRHI(), &rayReconstructionParams.normals->GetRHI(), &rayReconstructionParams.roughness->GetRHI(), &rayReconstructionParams.specularHitDistance->GetRHI()
+	};
+	const ngx::hooks::EvaluatedViewsScope evaluatedViewsScope(evaluatedViews);
 
 	const rhi::RHICommandBuffer& rhiCmdBuffer = commandRecorder.GetCommandBuffer()->GetRHI();
 

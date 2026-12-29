@@ -8,6 +8,9 @@
 #define VISIBLE_PRIMITIVE_TYPE_TERRAIN  2
 #define VISIBLE_PRIMITIVE_TYPE_GRASS    3
 
+// Visibility buffer has 24 bits for the meshlet index. Must match maxVisibleMeshletsNum in GeometryVisPassRenderer.cpp
+#define MAX_VISIBLE_MESHLETS (1u << 24)
+
 uint PackGeometryVisibilityInfo(in uint visibleMeshletIdx, in uint triangleIdx)
 {
 	//SPT_CHECK_MSG(triangleIdx < (1 << 7), L"Invalid triangle index - {}", triangleIdx);

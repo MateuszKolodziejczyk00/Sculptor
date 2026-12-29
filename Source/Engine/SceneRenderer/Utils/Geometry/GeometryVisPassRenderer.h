@@ -8,6 +8,7 @@ namespace spt::rsc
 {
 
 struct SceneRendererInterface;
+struct VisibleMeshletsOverflowState;
 
 
 struct VisPassParams 
@@ -30,15 +31,21 @@ public:
 
 	VisPassRenderer();
 
-	VisPassResult RenderVisibility(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const VisPassParams& visPassParams);
-
-	gp::GeometryPipelineExecutor* CreatePipelineExecutor(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const VisPassParams& visPassParams) const;
-	VisPassResult                 FinishPipelineExecution(rg::RenderGraphBuilder& graphBuilder, gp::GeometryPipelineExecutor* executor) const;
+	gp::GeometryPipelineExecutor* CreatePipelineExecutor(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const VisPassParams& visPassParams);
+	VisPassResult                 FinishPipelineExecution(rg::RenderGraphBuilder& graphBuilder, const VisPassParams& visPassParams, gp::GeometryPipelineExecutor* executor) const;
 
 private:
 
+	void ResizeOverflowingBuffer();
+
+	void ReadBackMeshletsCount(rg::RenderGraphBuilder& graphBuilder) const;
+
+	void CreateVisibleMeshletsBuffer(Uint32 capacity);
+
 	lib::SharedPtr<rdr::Buffer> m_visibleMeshlets;
 	lib::SharedPtr<rdr::Buffer> m_visibleMeshletsCount;
+
+	lib::SharedPtr<VisibleMeshletsOverflowState> m_overflowState;
 };
 
 } // spt::rsc

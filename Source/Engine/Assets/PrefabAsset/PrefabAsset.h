@@ -139,7 +139,14 @@ public:
 
 	lib::TypeID GetParameterType(lib::HashedString::KeyType paramName) const;
 
-	Uint32 GetEntitiesNum() const { return static_cast<Uint32>(m_entities.size()); }
+	template<typename TEntityType>
+	Uint32 GetEntitiesNum() const
+	{
+		const auto foundIt = m_entitiesNumPerType.find(lib::TypeInfo<TEntityType>());
+		return foundIt != m_entitiesNumPerType.cend() ? foundIt->second : 0u;
+	}
+
+	Uint32 GetIdxInType(Uint32 entityIdx) const { return m_entitiesIdxInType[entityIdx]; }
 
 protected:
 
@@ -155,6 +162,11 @@ private:
 	lib::DynamicArray<Byte>                     m_compiledBlob;
 	lib::Span<const CompiledPrefabEntityHeader> m_entities;
 	lib::Span<const Byte>                       m_entitiesData;
+
+	lib::DynamicArray<lib::UniquePtr<const PrefabEntityRuntimeData>> m_entitiesRuntimeData;
+
+	lib::HashMap<lib::RuntimeTypeInfo, Uint32> m_entitiesNumPerType;
+	lib::DynamicArray<Uint32>                  m_entitiesIdxInType;
 
 	lib::DynamicArray<CompiledPrefabParameter> m_parameters;
 	lib::DynamicArray<CompiledPrefabBinding>   m_bindings;

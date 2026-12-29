@@ -182,9 +182,9 @@ END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(EmitGBufferPermutation)
-	SHADER_STRUCT_FIELD(MaterialBatchPermutation, MATERIAL_BATCH)
-	SHADER_STRUCT_FIELD(Bool,                     PASS_ENABLE_POM) // True if POMs are generally enabled for the pass
-	SHADER_STRUCT_FIELD(Bool,                     PASS_ENABLE_DECALS)
+	SHADER_STRUCT_FIELD(mat::MaterialBatchPermutation, MATERIAL_BATCH)
+	SHADER_STRUCT_FIELD(Bool,                          PASS_ENABLE_POM) // True if POMs are generally enabled for the pass
+	SHADER_STRUCT_FIELD(Bool,                          PASS_ENABLE_DECALS)
 END_SHADER_STRUCT();
 
 
@@ -307,35 +307,31 @@ void AppendGeometryMaterialsRenderCommands(rg::RenderGraphBuilder& graphBuilder,
 {
 	SPT_PROFILER_FUNCTION();
 
-	SPT_CHECK(renderCommands.geometryMaterialBatchesOffset == idxNone<Uint16>);
+	SPT_CHECK(renderCommands.materialBatchesNum == 0u);
 
-	renderCommands.geometryMaterialBatchesOffset = static_cast<Uint16>(renderCommands.commands.size());
+	renderCommands.commands.reserve(renderCommands.commands.size() + geometryPassData.materialBatches.size());
 
-	const lib::DynamicArray<MaterialBatch>& materialBatches = geometryPassData.materialBatches;
-
-	renderCommands.commands.reserve(renderCommands.commands.size() + materialBatches.size());
-
-	for (SizeType materialBatchIdx = 0u; materialBatchIdx < materialBatches.size(); ++materialBatchIdx)
+	for (const mat::MaterialBatchPermutation& materialBatch : geometryPassData.materialBatches)
 	{
-		const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, static_cast<Uint32>(materialBatchIdx));
+		const Uint16 materialBatchIdx = renderCommands.materialBatchesNum++;
+
+		const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, materialBatchIdx);
 
 		MaterialRenderCommand& renderCommand = renderCommands.commands.emplace_back();
 		renderCommand.name                = std::format("Material Batch {}", materialBatchIdx);
-		renderCommand.pipelineState       = CreateMaterialPipeline<EmitGBufferPSO>(passDef, materialBatches[materialBatchIdx].permutation);
+		renderCommand.pipelineState       = CreateMaterialPipeline<EmitGBufferPSO>(passDef, materialBatch);
 		renderCommand.materialBatchParams = std::move(materialBatchParams);
 	}
 }
 
 
-void AppendTerrainMaterialsRenderCommand(rg::RenderGraphBuilder& graphBuilder, const MaterialsPassDefinition& passDef, const MaterialBatchPermutation& materialPermutation, MaterialRenderCommands& renderCommands)
+void AppendTerrainMaterialsRenderCommand(rg::RenderGraphBuilder& graphBuilder, const MaterialsPassDefinition& passDef, const mat::MaterialBatchPermutation& materialPermutation, MaterialRenderCommands& renderCommands)
 {
 	SPT_CHECK(renderCommands.terrainMaterialBatchIdx == idxNone<Uint16>);
 
-	renderCommands.terrainMaterialBatchIdx = static_cast<Uint16>(renderCommands.commands.size());
+	renderCommands.terrainMaterialBatchIdx = renderCommands.materialBatchesNum++;
 
-	const Uint32 batchIdx = static_cast<Uint32>(renderCommands.commands.size());
-
-	const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, batchIdx);
+	const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, renderCommands.terrainMaterialBatchIdx);
 
 	MaterialRenderCommand& renderCommand = renderCommands.commands.emplace_back();
 	renderCommand.name                = "Terrain Material Batch";
@@ -348,11 +344,9 @@ void AppendGrassMaterialsRenderCommand(rg::RenderGraphBuilder& graphBuilder, con
 {
 	SPT_CHECK(renderCommands.grassMaterialBatchIdx == idxNone<Uint16>);
 
-	renderCommands.grassMaterialBatchIdx = static_cast<Uint16>(renderCommands.commands.size());
+	renderCommands.grassMaterialBatchIdx = renderCommands.materialBatchesNum++;
 
-	const Uint32 batchIdx = static_cast<Uint32>(renderCommands.commands.size());
-
-	const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, batchIdx);
+	const rdr::GPUPtr<MaterialBatchConstants> materialBatchParams = CreateMaterialBatchParams(graphBuilder, renderCommands.grassMaterialBatchIdx);
 
 	MaterialRenderCommand& renderCommand = renderCommands.commands.emplace_back();
 	renderCommand.name                = "Grass Material Batch";

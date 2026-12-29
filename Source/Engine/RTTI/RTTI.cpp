@@ -24,6 +24,13 @@ lib::MemoryArena& GetRTTIArena()
 	return GetRTTIStorage().m_arena;
 }
 
+#if SPT_ENABLE_MEMORY_TRACKING
+lib::MemoryArenasRegistry& GetMemoryArenasRegistry()
+{
+	return lib::GetMemoryArenasRegistry();
+}
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
 void RegisterType(const RTTIPrimitive& prim)
 {
 	GetRTTIStorage().m_types.emplace(prim.type, &prim);

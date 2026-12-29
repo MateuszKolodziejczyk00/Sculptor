@@ -64,10 +64,8 @@ void GPUStatisticsScopeDefinition::FillScopeResultData(const StatisticsContext& 
 		result.computeShaderInvocations = static_cast<Uint32>(context.pipelineStatistics[computeShaderInvocationsIdx.value()]);
 	}
 
-	if (statisticsPSO.IsValid())
+	if (statisticsPipeline)
 	{
-		const lib::SharedPtr<rdr::Pipeline> statisticsPipeline = rdr::ResourcesManager::GetPipelineObject(statisticsPSO);
-		SPT_CHECK(!!statisticsPipeline);
 		result.psoStatistics = statisticsPipeline->GetRHI().GetPipelineStatistics();
 	}
 
@@ -150,9 +148,11 @@ void GPUStatisticsCollector::SetScopeStatisticsPSO(rdr::PipelineStateID psoID)
 	SPT_CHECK(!m_scopesInProgressStack.empty());
 
 	GPUStatisticsScopeDefinition& currentScope = *m_scopesInProgressStack.back();
-	SPT_CHECK(!currentScope.statisticsPSO.IsValid());
+	SPT_CHECK(!currentScope.statisticsPipeline);
 
-	currentScope.statisticsPSO = psoID;
+	// Pipelines cache can be read without lock only during recording, so it can't be accessed when statistics are collected
+	currentScope.statisticsPipeline = rdr::ResourcesManager::GetPipelineObject(psoID);
+	SPT_CHECK(!!currentScope.statisticsPipeline);
 }
 
 void GPUStatisticsCollector::SetScopeTransientMemoryUsage(Uint64 transientMemoryUsage)

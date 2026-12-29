@@ -1,0 +1,587 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::PrefabDefinition"
+        ],
+        "spt::as::PrefabDefinition": {
+            "Entities": [
+                {
+                    "Entity": {
+                        "Name": "Block0_0",
+                        "Location": [
+                            -64.0,
+                            -64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block4.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block0_1",
+                        "Location": [
+                            -64.0,
+                            -32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block1.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block0_2",
+                        "Location": [
+                            -64.0,
+                            0.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block0.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block0_3",
+                        "Location": [
+                            -64.0,
+                            32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block4.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block0_4",
+                        "Location": [
+                            -64.0,
+                            64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block4.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block1_0",
+                        "Location": [
+                            -32.0,
+                            -64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block1.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block1_1",
+                        "Location": [
+                            -32.0,
+                            -32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            180.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block1.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block1_2",
+                        "Location": [
+                            -32.0,
+                            0.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            270.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block1.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block1_3",
+                        "Location": [
+                            -32.0,
+                            32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            270.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block3.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block1_4",
+                        "Location": [
+                            -32.0,
+                            64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block3.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block2_0",
+                        "Location": [
+                            0.0,
+                            -64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block4.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block2_1",
+                        "Location": [
+                            0.0,
+                            -32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            270.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block5.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block2_2",
+                        "Location": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block3.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block2_3",
+                        "Location": [
+                            0.0,
+                            32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block4.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block2_4",
+                        "Location": [
+                            0.0,
+                            64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block3.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block3_0",
+                        "Location": [
+                            32.0,
+                            -64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            270.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block0.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block3_1",
+                        "Location": [
+                            32.0,
+                            -32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block2.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block3_2",
+                        "Location": [
+                            32.0,
+                            0.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            270.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block0.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block3_3",
+                        "Location": [
+                            32.0,
+                            32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            270.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block4.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block3_4",
+                        "Location": [
+                            32.0,
+                            64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            180.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block3.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block4_0",
+                        "Location": [
+                            64.0,
+                            -64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block3.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block4_1",
+                        "Location": [
+                            64.0,
+                            -32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block5.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block4_2",
+                        "Location": [
+                            64.0,
+                            0.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block2.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block4_3",
+                        "Location": [
+                            64.0,
+                            32.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            90.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block4.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Block4_4",
+                        "Location": [
+                            64.0,
+                            64.0,
+                            0.0
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "scale": [
+                            1.0,
+                            1.0,
+                            1.0
+                        ],
+                        "Prefab": "Block2.sptasset",
+                        "Overrides": []
+                    },
+                    "EntityType": "spt::gf::PrefabChildEntityDefinition"
+                }
+            ]
+        }
+    },
+    "Type": "spt::as::PrefabAsset"
+}

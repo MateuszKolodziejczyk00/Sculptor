@@ -947,7 +947,6 @@ public:
 	{
 		if (m_instance.IsValid())
 		{
-			SPT_CHECK_MSG(m_instance->IsSignaled() || !m_instance->IsDeferredStart(), "Wait() called on deferred job before Start() on job '{}'", m_instance->GetName());
 			m_instance->Wait();
 		}
 	}

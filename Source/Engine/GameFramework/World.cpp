@@ -4,7 +4,7 @@
 #include "ChildPrefab.h"
 #include "LightPrefab.h"
 #include "DecalPrefab.h"
-#include "WorldMaterials.h"
+#include "FogVolumePrefab.h"
 #include "RenderScene.h"
 
 
@@ -19,12 +19,75 @@ namespace utils
 
 static void DestroyChildPrefabs(World& world, const PrefabInstance& instance)
 {
-	PrefabInstanceHandle currentChild = instance.child;
-	while (currentChild.IsValid())
+	for (const PrefabInstanceHandle child : world.prefabs.ranges.Get(instance.children))
 	{
-		const PrefabInstanceHandle nextChild = world.prefabs.instances.GetRef(currentChild).next;
-		world.DestroyPrefabInstance(currentChild);
-		currentChild = nextChild;
+		if (child.IsValid())
+		{
+			world.DestroyPrefabInstance(child);
+		}
+	}
+}
+
+static void DestroyEntityRanges(World& world, const PrefabInstance& instance)
+{
+	world.meshes.ranges.Destroy(instance.meshes);
+	world.lights.ranges.Destroy(instance.lights);
+	world.decals.ranges.Destroy(instance.decals);
+	world.fogVolumes.ranges.Destroy(instance.fogVolumes);
+	world.prefabs.ranges.Destroy(instance.children);
+}
+
+static Transform ComposeTransforms(const Transform& parent, const Transform& local)
+{
+	const math::Quaternionf parentRotation = math::Utils::EulerToQuaternionDegrees(parent.rotation.x(), parent.rotation.y(), parent.rotation.z());
+	const math::Quaternionf localRotation  = math::Utils::EulerToQuaternionDegrees(local.rotation.x(), local.rotation.y(), local.rotation.z());
+
+	const math::Vector3f eulerAngles = (parentRotation * localRotation).toRotationMatrix().eulerAngles(0, 1, 2);
+
+	return Transform
+	{
+		.location = parent.location + parentRotation * parent.scale.cwiseProduct(local.location),
+		.rotation = math::Vector3f(math::Utils::RadiansToDegrees(eulerAngles.x()), math::Utils::RadiansToDegrees(eulerAngles.y()), math::Utils::RadiansToDegrees(eulerAngles.z())),
+		.scale    = parent.scale.cwiseProduct(local.scale)
+	};
+}
+
+static Transform ComputeWorldTransform(const World& world, const PrefabInstance& instance)
+{
+	if (!instance.parent.IsValid())
+	{
+		return instance.localTransform;
+	}
+
+	const PrefabInstance& parent = world.prefabs.instances.GetRef(instance.parent);
+	return ComposeTransforms(parent.worldTransform, instance.localTransform);
+}
+
+static void UpdateWorldTransforms(World& world, PrefabInstance& instance)
+{
+	instance.worldTransform = ComputeWorldTransform(world, instance);
+
+	for (const MeshEntityHandle mesh : world.meshes.ranges.Get(instance.meshes))
+	{
+		world.meshes.entities.MarkAsDirty(mesh);
+	}
+
+	for (const DecalEntityHandle decal : world.decals.ranges.Get(instance.decals))
+	{
+		world.decals.entities.MarkAsDirty(decal);
+	}
+
+	for (const FogVolumeEntityHandle volume : world.fogVolumes.ranges.Get(instance.fogVolumes))
+	{
+		world.fogVolumes.entities.MarkAsDirty(volume);
+	}
+
+	for (const PrefabInstanceHandle child : world.prefabs.ranges.Get(instance.children))
+	{
+		if (child.IsValid())
+		{
+			UpdateWorldTransforms(world, world.prefabs.instances.GetRef(child));
+		}
 	}
 }
 
@@ -35,8 +98,7 @@ World::World()
 	, meshes(*(new WorldMeshes()))
 	, lights(*(new WorldLights()))
 	, decals(*(new WorldDecals()))
-	, materials(*(new WorldMaterialSlots()))
-	, entities(*(new WorldEntities()))
+	, fogVolumes(*(new WorldFogVolumes()))
 	, m_renderScene(lib::MakeShared<rsc::RenderScene>())
 	, renderSceneSettings(*(new rsc::RenderSceneSettings()))
 {
@@ -44,12 +106,20 @@ World::World()
 
 World::~World()
 {
+	const auto destroyEntityRanges = [this](PrefabInstanceHandle instanceHandle, const PrefabInstance& instance)
+	{
+		utils::DestroyEntityRanges(*this, instance);
+	};
+
+	// ForEach skips instances with pending delete
+	prefabs.instances.Flush(destroyEntityRanges);
+	prefabs.instances.ForEach(destroyEntityRanges);
+
 	delete &prefabs;
 	delete &meshes;
 	delete &lights;
 	delete &decals;
-	delete &materials;
-	delete &entities;
+	delete &fogVolumes;
 	delete &renderSceneSettings;
 }
 
@@ -64,7 +134,7 @@ void World::BeginFrame(engn::FrameContext& frame)
 			   js::JobDef().ExecuteBefore(frame.GetStageBeginEvent(engn::EFrameStage::RenderingBegin)));
 }
 
-void World::LoadScene(const as::SceneAssetHandle& scene)
+PrefabInstanceHandle World::LoadScene(const as::SceneAssetHandle& scene)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -74,10 +144,12 @@ void World::LoadScene(const as::SceneAssetHandle& scene)
 	SetCloudscape(scene->GetCloudscape());
 	scene->ApplySceneSettings(renderSceneSettings);
 
-	if (scene->GetPrefab().IsValid())
+	if (!scene->GetPrefab().IsValid())
 	{
-		SpawnPrefab(scene->GetPrefab(), SpawnParams{});
+		return PrefabInstanceHandle{};
 	}
+
+	return SpawnPrefab(scene->GetPrefab(), SpawnParams{});
 }
 
 PrefabInstanceHandle World::SpawnPrefab(const as::PrefabAssetHandle& prefab, const SpawnParams& params)
@@ -90,30 +162,26 @@ PrefabInstanceHandle World::SpawnPrefab(const as::PrefabAssetHandle& prefab, con
 		return PrefabInstanceHandle{};
 	}
 
-	Transform prefabTransform;
-	prefabTransform.location = params.location;
-	prefabTransform.rotation = params.rotation;
-	prefabTransform.scale    = params.scale;
-
-	PrefabInstanceHandle instanceHandle = prefabs.instances.Add();
-	SPT_CHECK(instanceHandle.IsValid());
-
-	PrefabInstance& instance = prefabs.instances.GetRef(instanceHandle);
-	instance.prefab    = prefab;
-	instance.transform = prefabTransform;
-	instance.entities = entities.CreateEntitiesChunksList(prefab->GetEntitiesNum());
-
-	SpawnContext spawnContext
+	const Transform transform
 	{
-		.assetsSystem   = prefab->GetOwningSystem(),
-		.world          = *this,
-		.prefabInstance = instance,
-		.transform      = prefabTransform
+		.location = params.location,
+		.rotation = params.rotation,
+		.scale    = params.scale
 	};
 
-	prefab->Spawn(&spawnContext);
+	return SpawnInstance(prefab, PrefabInstanceHandle{}, transform);
+}
 
-	return instanceHandle;
+PrefabInstanceHandle World::SpawnChildPrefab(PrefabInstanceHandle parentHandle, Uint32 childIdx, const as::PrefabAssetHandle& prefab, const Transform& localTransform)
+{
+	SPT_CHECK(parentHandle.IsValid());
+
+	const PrefabInstanceHandle childHandle = SpawnInstance(prefab, parentHandle, localTransform);
+
+	const PrefabInstance& parent = prefabs.instances.GetRef(parentHandle);
+	prefabs.ranges.GetRef(parent.children, childIdx) = childHandle;
+
+	return childHandle;
 }
 
 void World::DestroyPrefabInstance(PrefabInstanceHandle instanceHandle)
@@ -121,6 +189,14 @@ void World::DestroyPrefabInstance(PrefabInstanceHandle instanceHandle)
 	utils::DestroyChildPrefabs(*this, prefabs.instances.GetRef(instanceHandle));
 
 	prefabs.instances.Delete(instanceHandle);
+}
+
+void World::SetPrefabTransform(PrefabInstanceHandle instanceHandle, const Transform& transform)
+{
+	PrefabInstance& instance = prefabs.instances.GetRef(instanceHandle);
+	instance.localTransform = transform;
+
+	utils::UpdateWorldTransforms(*this, instance);
 }
 
 void World::SetPrefabParameter(PrefabInstanceHandle instanceHandle, lib::StringView name, const as::PrefabParameterPayload& payload)
@@ -161,6 +237,37 @@ void World::SetCloudscape(as::CloudscapeAssetHandle cloudscapeAsset)
 	m_cloudscapeAsset = std::move(cloudscapeAsset);
 }
 
+PrefabInstanceHandle World::SpawnInstance(const as::PrefabAssetHandle& prefab, PrefabInstanceHandle parentHandle, const Transform& localTransform)
+{
+	SPT_CHECK(prefab.IsValid());
+
+	PrefabInstanceHandle instanceHandle = prefabs.instances.Add();
+	SPT_CHECK(instanceHandle.IsValid());
+
+	PrefabInstance& instance = prefabs.instances.GetRef(instanceHandle);
+	instance.parent         = parentHandle;
+	instance.localTransform = localTransform;
+	instance.worldTransform = utils::ComputeWorldTransform(*this, instance);
+
+	instance.prefab     = prefab;
+	instance.meshes     = meshes.ranges.Create(prefab->GetEntitiesNum<PrefabMeshEntityDefinition>());
+	instance.lights     = lights.ranges.Create(prefab->GetEntitiesNum<PrefabLightEntityDefinition>());
+	instance.decals     = decals.ranges.Create(prefab->GetEntitiesNum<PrefabDecalEntityDefinition>());
+	instance.fogVolumes = fogVolumes.ranges.Create(prefab->GetEntitiesNum<PrefabFogVolumeEntityDefinition>());
+	instance.children   = prefabs.ranges.Create(prefab->GetEntitiesNum<PrefabChildEntityDefinition>());
+
+	SpawnContext spawnContext
+	{
+		.assetsSystem   = prefab->GetOwningSystem(),
+		.world          = *this,
+		.prefabInstance = instance
+	};
+
+	prefab->Spawn(&spawnContext);
+
+	return instanceHandle;
+}
+
 void World::UpdateRenderScene(engn::FrameContext& frame)
 {
 	SPT_PROFILER_FUNCTION();
@@ -169,72 +276,66 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 
 	renderScene.settings = renderSceneSettings;
 
-	lib::MemoryArena perInstanceArena = frame.GetFrameMemoryArena().CreateSubArena("Update Render Instance", 1024u * 4u);
-
-	const auto updateRenderMesh = [this, &perInstanceArena, &renderScene](MeshEntityHandle meshHandle, MeshEntity& mesh)
+	const auto updateRenderMesh = [&renderScene](MeshEntityHandle meshHandle, MeshEntity& mesh)
 	{
 		SPT_PROFILER_SCOPE("Update Render Mesh");
 
 		SPT_CHECK(mesh.def.mesh.IsValid());
 		SPT_CHECK(!!mesh.def.owningPrefab)
 
-		if (!mesh.render.instance.IsValid())
+		const math::Affine3f transform = mesh.def.owningPrefab->worldTransform.GetAffineTransform() * mesh.def.transform.GetAffineTransform();
+
+		if (mesh.render.instance.IsValid())
 		{
-			const math::Affine3f transform =  mesh.def.transform.GetAffineTransform();
-
-			rsc::RenderInstanceDef instanceDef;
-			instanceDef.transform = mesh.def.owningPrefab->transform.GetAffineTransform() * transform;
-
-			mesh.render.instance = renderScene.CreateInstance(instanceDef);
-		}
-
-		const Uint32 materialsNum = static_cast<Uint32>(mesh.def.mesh->GetRenderMesh()->GetSubmeshes().size());
-		const lib::Span<ecs::EntityHandle> slotsArray = perInstanceArena.AllocateSpanUninitialized<ecs::EntityHandle>(materialsNum);
-
-		Uint32 slotIdx = 0u;
-		MaterialAssetSlotsChunkHandle currentChunk = mesh.def.materialSlots;
-		while (currentChunk.IsValid())
-		{
-			const MaterialAssetSlotsChunk& matsChunk = materials.slots.GetRef(currentChunk);
-			for (Uint32 idx = 0u; idx < matsChunk.slots.size(); ++idx)
-			{
-				slotsArray[slotIdx++] = matsChunk.slots[idx].material->GetMaterialEntity();
-			}
-
-			currentChunk = matsChunk.next;
-		}
-
-		if (mesh.render.renderMaterialSlots.IsValid())
-		{
-			renderScene.materials.WriteMaterialSlotsChain(mesh.render.renderMaterialSlots, slotsArray);
+			renderScene.SetInstanceTransform(mesh.render.instance, transform);
 		}
 		else
 		{
-			mesh.render.renderMaterialSlots = renderScene.materials.CreateMaterialSlotsChain(slotsArray);
+			mesh.render.instance = renderScene.CreateInstance(rsc::RenderInstanceDef{ .transform = transform });
 		}
 
-		if (!mesh.render.draw.IsValid())
+		if (mesh.render.draw.IsValid())
+		{
+			rsc::RetainedDraw& draw = renderScene.draws.draws.GetRef(mesh.render.draw);
+
+			if (draw.materialSet != mesh.render.materialSet)
+			{
+				draw.materialSet = mesh.render.materialSet;
+				renderScene.draws.draws.MarkAsDirty(mesh.render.draw);
+
+				if (mesh.render.rtInstance.IsValid())
+				{
+					renderScene.rt.SetInstanceMaterialSet(mesh.render.rtInstance, mesh.render.materialSet);
+				}
+			}
+		}
+		else
 		{
 			mesh.render.draw = renderScene.draws.draws.Add(rsc::RetainedDraw
 				{
-					.instance      = mesh.render.instance,
-					.mesh          = *mesh.def.mesh->GetRenderMesh(),
-					.materialSlots = mesh.render.renderMaterialSlots
+					.instance    = mesh.render.instance,
+					.mesh        = mesh.def.mesh->GetRenderMesh(),
+					.materialSet = mesh.render.materialSet
 				});
 		}
 
-		if (!mesh.render.rtInstance.IsValid())
+		const Real32 rtImportance = mesh.def.mesh->GetRayTracingImportance();
+
+		if (rtImportance > 0.f && !mesh.render.rtInstance.IsValid())
 		{
-			mesh.render.rtInstance = renderScene.rt.instances.Add(
+			const rsc::RenderMesh& renderMesh = *mesh.def.mesh->GetRenderMesh();
+
+			mesh.render.rtInstance = renderScene.rt.AddInstance(
 				rsc::RTInstance
 				{
-					.instance      = mesh.render.instance,
-					.rtGeometry    = *mesh.def.mesh->GetRenderMesh(),
-					.materialSlots = mesh.render.renderMaterialSlots
+					.instance             = mesh.render.instance,
+					.firstGeometryIdx     = renderMesh.GetRTGeometriesRange().GetFirstGeometryIdx(),
+					.geometriesNum        = renderMesh.GetRTGeometriesRange().geometriesNum,
+					.materialSet          = mesh.render.materialSet,
+					.boundingSphereCenter = renderMesh.GetBoundingSphereCenter(),
+					.boundingSphereRadius = renderMesh.GetBoundingSphereRadius() * rtImportance
 				});
 		}
-
-		perInstanceArena.Reset();
 	};
 
 	const auto updateRenderLight = [&renderScene](LightEntityHandle lightHandle, LightEntity& light)
@@ -246,7 +347,7 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 			return;
 		}
 
-		const math::Affine3f    transform = light.owningPrefab->transform.GetAffineTransform() * light.def.transform.GetAffineTransform();
+		const math::Affine3f    transform = light.owningPrefab->worldTransform.GetAffineTransform() * light.def.transform.GetAffineTransform();
 		const math::Quaternionf rotation(transform.rotation());
 
 		if (light.def.type == rsc::ELocalLightType::PointLight)
@@ -288,7 +389,7 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 
 		const rsc::DecalData decalData
 		{
-			.transform = decal.owningPrefab->transform.GetAffineTransform() * decal.def.transform.GetAffineTransform(),
+			.transform = decal.owningPrefab->worldTransform.GetAffineTransform() * decal.def.transform.GetAffineTransform(),
 			.material  = decal.def.material->GetMaterialEntity(),
 			.opacity   = decal.def.opacity,
 			.priority  = decal.def.priority
@@ -305,29 +406,73 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 		}
 	};
 
+	const auto updateRenderFogVolume = [&renderScene](FogVolumeEntityHandle volumeHandle, FogVolumeEntity& volume)
+	{
+		SPT_CHECK(!!volume.owningPrefab);
+
+		const rsc::FogVolumeData volumeData
+		{
+			.transform          = volume.owningPrefab->worldTransform.GetAffineTransform() * volume.def.transform.GetAffineTransform(),
+			.albedo             = volume.def.albedo,
+			.extinction         = volume.def.extinction,
+			.density            = volume.def.density,
+			.edgeFade           = volume.def.edgeFade,
+			.priority           = volume.def.priority,
+			.overrideDensity    = volume.def.overrideDensity,
+			.overrideExtinction = volume.def.overrideExtinction,
+			.overrideAlbedo     = volume.def.overrideAlbedo
+		};
+
+		if (volume.render.volume.IsValid())
+		{
+			renderScene.fogVolumes.volumes.GetRef(volume.render.volume) = volumeData;
+			renderScene.fogVolumes.volumes.MarkAsDirty(volume.render.volume);
+		}
+		else
+		{
+			volume.render.volume = renderScene.fogVolumes.volumes.Add(volumeData);
+		}
+	};
+
 	const auto preDeleteInstance = [this, &renderScene](PrefabInstanceHandle instanceHandle, PrefabInstance& instance)
 	{
-		DecalEntityHandle currentDecal = instance.decals;
-		while (currentDecal.IsValid())
+		for (const MeshEntityHandle meshHandle : meshes.ranges.Get(instance.meshes))
 		{
-			const DecalEntity& decal = decals.entities.GetRef(currentDecal);
-
-			if (decal.render.decal.IsValid())
+			if (!meshHandle.IsValid())
 			{
-				renderScene.decals.decals.Delete(decal.render.decal);
+				continue;
 			}
 
-			const DecalEntityHandle nextDecal = decal.next;
+			SPT_PROFILER_SCOPE("Delete Render Mesh");
 
-			decals.entities.Delete(currentDecal);
+			const MeshEntity& mesh = meshes.entities.GetRef(meshHandle);
 
-			currentDecal = nextDecal;
+			if (mesh.render.draw.IsValid())
+			{
+				renderScene.draws.draws.Delete(mesh.render.draw);
+			}
+
+			if (mesh.render.rtInstance.IsValid())
+			{
+				renderScene.rt.DeleteInstance(mesh.render.rtInstance);
+			}
+
+			if (mesh.render.instance.IsValid())
+			{
+				renderScene.DeleteInstance(mesh.render.instance);
+			}
+
+			meshes.entities.Delete(meshHandle);
 		}
 
-		LightEntityHandle currentLight = instance.lights;
-		while (currentLight.IsValid())
+		for (const LightEntityHandle lightHandle : lights.ranges.Get(instance.lights))
 		{
-			const LightEntity& light = lights.entities.GetRef(currentLight);
+			if (!lightHandle.IsValid())
+			{
+				continue;
+			}
+
+			const LightEntity& light = lights.entities.GetRef(lightHandle);
 
 			if (light.render.light.IsValid())
 			{
@@ -341,68 +486,57 @@ void World::UpdateRenderScene(engn::FrameContext& frame)
 				}
 			}
 
-			const LightEntityHandle nextLight = light.next;
-
-			lights.entities.Delete(currentLight);
-
-			currentLight = nextLight;
+			lights.entities.Delete(lightHandle);
 		}
 
-		MeshEntityHandle currentMesh = instance.meshes;
-
-		while (currentMesh.IsValid())
+		for (const DecalEntityHandle decalHandle : decals.ranges.Get(instance.decals))
 		{
-			SPT_PROFILER_SCOPE("Delete Render Mesh");
-
-			MeshEntity& mesh = meshes.entities.GetRef(currentMesh);
-
-			if (mesh.def.materialSlots.IsValid())
+			if (!decalHandle.IsValid())
 			{
-				materials.DestroyMaterialSlotsChain(mesh.def.materialSlots);
+				continue;
 			}
 
-			if (mesh.render.draw.IsValid())
+			const DecalEntity& decal = decals.entities.GetRef(decalHandle);
+
+			if (decal.render.decal.IsValid())
 			{
-				renderScene.draws.draws.Delete(mesh.render.draw);
+				renderScene.decals.decals.Delete(decal.render.decal);
 			}
 
-			if (mesh.render.rtInstance.IsValid())
-			{
-				renderScene.rt.instances.Delete(mesh.render.rtInstance);
-			}
-
-			if (mesh.render.instance.IsValid())
-			{
-				renderScene.DeleteInstance(mesh.render.instance);
-			}
-
-			if (mesh.render.renderMaterialSlots.IsValid())
-			{
-				renderScene.materials.DestroyMaterialSlotsChain(mesh.render.renderMaterialSlots);
-			}
-
-			const MeshEntityHandle nextMesh = mesh.next;
-
-			meshes.entities.Delete(currentMesh);
-
-			currentMesh = nextMesh;
+			decals.entities.Delete(decalHandle);
 		}
 
-		entities.DestroyEntitiesChunksList(instance.entities);
+		for (const FogVolumeEntityHandle volumeHandle : fogVolumes.ranges.Get(instance.fogVolumes))
+		{
+			if (!volumeHandle.IsValid())
+			{
+				continue;
+			}
+
+			const FogVolumeEntity& volume = fogVolumes.entities.GetRef(volumeHandle);
+
+			if (volume.render.volume.IsValid())
+			{
+				renderScene.fogVolumes.volumes.Delete(volume.render.volume);
+			}
+
+			fogVolumes.entities.Delete(volumeHandle);
+		}
+
+		utils::DestroyEntityRanges(*this, instance);
 	};
 
-	// Must happen before flushing instances: their deletion destroys material chains that dirty meshes still read
 	meshes.entities.ForEachDirty(updateRenderMesh);
 	lights.entities.ForEachDirty(updateRenderLight);
 	decals.entities.ForEachDirty(updateRenderDecal);
+	fogVolumes.entities.ForEachDirty(updateRenderFogVolume);
 
 	prefabs.instances.Flush(preDeleteInstance);
 
 	meshes.entities.Flush();
 	lights.entities.Flush();
 	decals.entities.Flush();
-	materials.slots.Flush();
-	entities.chunks.Flush();
+	fogVolumes.entities.Flush();
 
 	renderScene.PostFrameDataUpdate(frame);
 

@@ -28,26 +28,27 @@ struct CS_INPUT
 #define ITERATIONS_NUM(count) (((count) + GROUP_THREADS - 1) / GROUP_THREADS)
 
 
-groupshared half4 tile[SLICES_PER_GROUP][TILE_TEXELS];
+groupshared half3 inScatteringTile[SLICES_PER_GROUP][TILE_TEXELS];
+groupshared half3 opticalDepthTile[SLICES_PER_GROUP][TILE_TEXELS];
 
 
 // Tonemapping is done in fp32 because inverse tonemapping amplifies fp16 rounding of bright values (visible on highlights)
-half4 Tonemap(in float4 value)
+half3 Tonemap(in float3 value)
 {
 #if TONEMAPPED
-	return half4(value / (value + 1.f));
+	return half3(value / (value + 1.f));
 #else
-	return half4(value);
+	return half3(value);
 #endif
 }
 
 
-float4 InverseTonemap(in half4 value)
+float3 InverseTonemap(in half3 value)
 {
 #if TONEMAPPED
-	return float4(value) / (1.f - float4(value) + 0.0001f);
+	return float3(value) / (1.f - float3(value) + 0.0001f);
 #else
-	return float4(value);
+	return float3(value);
 #endif
 }
 
@@ -84,14 +85,16 @@ void FilterIntegratedInScatteringCS(CS_INPUT input)
 			[unroll]
 			for (int slice = 0; slice < SLICES_PER_GROUP; ++slice)
 			{
-				tile[slice][loadIdx] = Tonemap(CONSTS->inputTexture.Load(int4(loadCoords, firstZ + slice, 0)));
+				inScatteringTile[slice][loadIdx] = Tonemap(CONSTS->inScatteringTexture.Load(int4(loadCoords, firstZ + slice, 0)).rgb);
+				opticalDepthTile[slice][loadIdx] = half3(CONSTS->opticalDepthTexture.Load(int4(loadCoords, firstZ + slice, 0)));
 			}
 		}
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
-	half4 horizontalOutputs[SLICES_PER_GROUP][ITERATIONS_NUM(HORIZONTAL_TEXELS)];
+	half3 horizontalInScattering[SLICES_PER_GROUP][ITERATIONS_NUM(HORIZONTAL_TEXELS)];
+	half3 horizontalOpticalDepth[SLICES_PER_GROUP][ITERATIONS_NUM(HORIZONTAL_TEXELS)];
 	[unroll]
 	for (int horizontalIt = 0; horizontalIt < ITERATIONS_NUM(HORIZONTAL_TEXELS); ++horizontalIt)
 	{
@@ -103,13 +106,16 @@ void FilterIntegratedInScatteringCS(CS_INPUT input)
 			[unroll]
 			for (int slice = 0; slice < SLICES_PER_GROUP; ++slice)
 			{
-				half4 sum = 0.h;
+				half3 inScatteringSum = 0.h;
+				half3 opticalDepthSum = 0.h;
 				[unroll]
 				for (int tapIdx = 0; tapIdx <= 2 * KERNEL_SIZE; ++tapIdx)
 				{
-					sum += tile[slice][rowBegin + tapIdx] * weights[tapIdx];
+					inScatteringSum += inScatteringTile[slice][rowBegin + tapIdx] * weights[tapIdx];
+					opticalDepthSum += opticalDepthTile[slice][rowBegin + tapIdx] * weights[tapIdx];
 				}
-				horizontalOutputs[slice][horizontalIt] = sum;
+				horizontalInScattering[slice][horizontalIt] = inScatteringSum;
+				horizontalOpticalDepth[slice][horizontalIt] = opticalDepthSum;
 			}
 		}
 	}
@@ -125,7 +131,8 @@ void FilterIntegratedInScatteringCS(CS_INPUT input)
 			[unroll]
 			for (int slice = 0; slice < SLICES_PER_GROUP; ++slice)
 			{
-				tile[slice][horizontalIdx] = horizontalOutputs[slice][storeIt];
+				inScatteringTile[slice][horizontalIdx] = horizontalInScattering[slice][storeIt];
+				opticalDepthTile[slice][horizontalIdx] = horizontalOpticalDepth[slice][storeIt];
 			}
 		}
 	}
@@ -138,14 +145,18 @@ void FilterIntegratedInScatteringCS(CS_INPUT input)
 		[unroll]
 		for (int slice = 0; slice < SLICES_PER_GROUP; ++slice)
 		{
-			half4 sum = 0.h;
+			half3 inScatteringSum = 0.h;
+			half3 opticalDepthSum = 0.h;
 			[unroll]
 			for (int tapIdx = 0; tapIdx <= 2 * KERNEL_SIZE; ++tapIdx)
 			{
-				sum += tile[slice][(input.localID.y + tapIdx) * GROUP_SIZE + input.localID.x] * weights[tapIdx];
+				const int tileIdx = (input.localID.y + tapIdx) * GROUP_SIZE + input.localID.x;
+				inScatteringSum += inScatteringTile[slice][tileIdx] * weights[tapIdx];
+				opticalDepthSum += opticalDepthTile[slice][tileIdx] * weights[tapIdx];
 			}
 
-			CONSTS->outputTexture[uint3(coords, firstZ + slice)] = InverseTonemap(sum);
+			CONSTS->rwInScatteringTexture[uint3(coords, firstZ + slice)] = float4(InverseTonemap(inScatteringSum), 0.f);
+			CONSTS->rwOpticalDepthTexture[uint3(coords, firstZ + slice)] = float3(opticalDepthSum);
 		}
 	}
 }

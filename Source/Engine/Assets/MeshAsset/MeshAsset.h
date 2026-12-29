@@ -27,11 +27,15 @@ struct MeshSourceDefinition
 	Uint32      meshIdx = idxNone<Uint32>;
 	lib::String meshName;
 
+	Real32 rayTracingImportance = 1.f;
+
 	void Serialize(srl::Serializer& serializer)
 	{
 		serializer.Serialize("Path",     path);
 		serializer.Serialize("MeshIdx",  meshIdx);
 		serializer.Serialize("MeshName", meshName);
+
+		serializer.Serialize("RayTracingImportance", rayTracingImportance);
 	}
 };
 SPT_REGISTER_ASSET_DATA_TYPE(MeshSourceDefinition);
@@ -66,6 +70,8 @@ public:
 
 	Uint32 GetSubmeshesNum() const { return m_submeshesNum; }
 
+	Real32 GetRayTracingImportance() const { return m_rayTracingImportance; }
+
 protected:
 
 	// Begin AssetInstance overrides
@@ -77,6 +83,7 @@ private:
 
 	lib::MTHandle<rsc::RenderMesh> m_renderMesh;
 	Uint32 m_submeshesNum = 0u;
+	Real32 m_rayTracingImportance = 1.f;
 };
 SPT_REGISTER_ASSET_TYPE(MeshAsset);
 

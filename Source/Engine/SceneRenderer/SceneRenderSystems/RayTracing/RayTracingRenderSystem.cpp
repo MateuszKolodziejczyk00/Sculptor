@@ -4,11 +4,11 @@
 #include "Types/AccelerationStructure.h"
 #include "ResourcesManager.h"
 #include "CommandsRecorder/CommandRecorder.h"
-#include "Materials/MaterialsRenderingCommon.h"
 #include "MaterialsSubsystem.h"
+#include "MaterialsUnifiedData.h"
 #include "RenderSceneConstants.h"
-#include "RayTracing/RayTracingGeometry.h"
-#include "EngineFrame.h"
+
+#include <bit>
 
 
 namespace spt::rsc
@@ -18,7 +18,7 @@ namespace debug
 {
 
 BEGIN_SHADER_STRUCT(RTDebugInstanceInfo)
-	SHADER_STRUCT_FIELD(RTInstanceData, instance)
+	SHADER_STRUCT_FIELD(RTTLASInstanceData, instance)
 END_SHADER_STRUCT();
 
 
@@ -94,30 +94,41 @@ RayTracingRenderSystem::RayTracingRenderSystem(lib::MemoryArena& arena, RenderSc
 	: Super(arena, owningScene)
 {
 	m_supportedStages = ERenderStage::PreRendering;
+}
 
-	const Uint32 maxInstancesNum = RTScene::maxInstancesNum;
+void RayTracingRenderSystem::Update(const SceneUpdateContext& context)
+{
+	Super::Update(context);
+
+	constexpr Uint32 minCapacity = 64u * 1024u;
+
+	const Uint32 requiredCapacity = std::max(GetOwningScene().rt.GetGeometriesNum(), minCapacity);
+
+	if (requiredCapacity <= m_tlasCapacity)
+	{
+		return;
+	}
+
+	m_tlasCapacity = std::bit_ceil(requiredCapacity);
+
+	// instanceCustomIndex of VkAccelerationStructureInstanceKHR has 24 bits
+	SPT_CHECK_MSG(m_tlasCapacity <= 1u << 24u, "Too many RT geometries in the scene: {}", requiredCapacity);
 
 	const rhi::TLASDefinition tlasDef
 	{
-		.maxInstancesNum = maxInstancesNum
+		.maxInstancesNum = m_tlasCapacity
 	};
 
 	m_tlas = rdr::ResourcesManager::CreateTLAS(RENDERER_RESOURCE_NAME("Scene TLAS"), tlasDef);
 
 	rhi::BufferDefinition instancesBufferDef;
-	instancesBufferDef.size  = maxInstancesNum * sizeof(rdr::HLSLStorage<RTInstanceData>);
-	instancesBufferDef.usage = lib::Flags(rhi::EBufferUsage::DeviceAddress, rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst);
-	m_rtInstancesDataBuffer           = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("TLAS Instances Data Buffer"), instancesBufferDef, rhi::EMemoryUsage::GPUOnly);
-	m_rtInstancesDataStagingBuffer[0] = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("TLAS Instances Data Staging Buffer"), instancesBufferDef, rhi::EMemoryUsage::CPUToGPU);
-	m_rtInstancesDataStagingBuffer[1] = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("TLAS Instances Data Staging Buffer"), instancesBufferDef, rhi::EMemoryUsage::CPUToGPU);
+	instancesBufferDef.size  = m_tlasCapacity * sizeof(rdr::HLSLStorage<RTTLASInstanceData>);
+	instancesBufferDef.usage = lib::Flags(rhi::EBufferUsage::DeviceAddress, rhi::EBufferUsage::Storage);
+	m_rtInstancesDataBuffer  = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("TLAS Instances Data Buffer"), instancesBufferDef, rhi::EMemoryUsage::GPUOnly);
 
-	rhi::BufferDefinition instancesDefsBufferDef;
-	instancesDefsBufferDef.size  = rhi::RHIASUtils::GetInstancesBufferSize(maxInstancesNum);
-	instancesDefsBufferDef.usage = lib::Flags(rhi::EBufferUsage::DeviceAddress, rhi::EBufferUsage::ASBuildInputReadOnly);
-	for (Uint32 idx = 0; idx < m_instancesDefsBuffers.size(); ++idx)
-	{
-		m_instancesDefsBuffers[idx] = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("TLAS Instances Definitions Buffer"), instancesDefsBufferDef, rhi::EMemoryUsage::CPUToGPU);
-	}
+	// OnBuildTLAS creates a new one filled with 0, so it has no instances of the previous frame to clear
+	m_tlasBuildInstancesBuffer.reset();
+	m_prevMaxTLASInstancesNum = 0u;
 }
 
 void RayTracingRenderSystem::UpdateGPUSceneData(const SceneUpdateContext& context, RenderSceneConstants& sceneData)
@@ -135,6 +146,8 @@ void RayTracingRenderSystem::RenderPerFrame(rg::RenderGraphBuilder& graphBuilder
 
 	Super::RenderPerFrame(graphBuilder, rendererInterface, renderScene, viewSpecs, settings);
 
+	GetOwningScene().rt.UpdateGPUData(graphBuilder);
+
 	ViewRenderingSpec* mainView = *viewSpecs.begin();
 	SPT_CHECK(mainView != nullptr);
 
@@ -146,135 +159,144 @@ void RayTracingRenderSystem::RenderPerFrame(rg::RenderGraphBuilder& graphBuilder
 	}
 }
 
+
+// Layout of VkAccelerationStructureInstanceKHR
+BEGIN_SHADER_STRUCT(TLASBuildInstanceData)
+	SHADER_STRUCT_FIELD(math::Vector4f, transformRow0)
+	SHADER_STRUCT_FIELD(math::Vector4f, transformRow1)
+	SHADER_STRUCT_FIELD(math::Vector4f, transformRow2)
+	SHADER_STRUCT_FIELD(Uint32,         customIdxAndMask) /* [24 bits custom idx][8 bits mask] */
+	SHADER_STRUCT_FIELD(Uint32,         sbtRecordOffsetAndFlags) /* [24 bits offset][8 bits flags] */
+	SHADER_STRUCT_FIELD(Uint64,         blasAddress)
+END_SHADER_STRUCT();
+
+
+BEGIN_SHADER_STRUCT(BuildTLASInstancesConstants)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<RTInstanceGPUData>,        instances)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<RTGeometryGPUData>,        geometries)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<mat::MaterialDataHandle>,  materialSets)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<mat::MaterialDrawGPUData>, materialDraws)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<Uint32>,                 rwTLASInstancesNum)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<TLASBuildInstanceData>,  rwTLASBuildInstances)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<RTTLASInstanceData>,     rwTLASInstancesData)
+	SHADER_STRUCT_FIELD(RenderEntitiesArray,                           renderEntities)
+	SHADER_STRUCT_FIELD(Uint32,                                        instancesNum)
+	SHADER_STRUCT_FIELD(math::Vector3f,                                viewLocation)
+	SHADER_STRUCT_FIELD(Real32,                                        sinMinHalfAngleSq)
+END_SHADER_STRUCT();
+
+
+SIMPLE_COMPUTE_PSO(BuildTLASInstancesPSO, "Sculptor/RayTracing/BuildTLASInstances.hlsl", BuildTLASInstancesCS);
+
+
+BEGIN_SHADER_STRUCT(ClearTLASInstancesConstants)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<Uint32>,                  tlasInstancesNum)
+	SHADER_STRUCT_FIELD(gfx::TypedBufferRef<Uint32>,                  prevTLASInstancesNum)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBufferRef<TLASBuildInstanceData>, rwTLASBuildInstances)
+END_SHADER_STRUCT();
+
+
+SIMPLE_COMPUTE_PSO(ClearTLASInstancesPSO, "Sculptor/RayTracing/ClearTLASInstances.hlsl", ClearTLASInstancesCS);
+
+
 void RayTracingRenderSystem::OnBuildTLAS(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& scene, ViewRenderingSpec& viewSpec, const RenderViewEntryContext& context)
 {
 	SPT_PROFILER_FUNCTION();
 
-	const Uint32 stagingBufferIdx = scene.GetCurrentFrameRef().GetFrameIdx() & 1u;
-	const lib::SharedPtr<rdr::Buffer>& currentFrameStagingBuffer = m_rtInstancesDataStagingBuffer[stagingBufferIdx];
+	const rg::RGBufferViewHandle tlasBuildInstances = AcquireTLASBuildInstancesBuffer(graphBuilder);
 
-	rhi::RHIMappedBuffer<rdr::HLSLStorage<RTInstanceData>> rtInstances(currentFrameStagingBuffer->GetRHI());
+	const rg::RGBufferViewHandle prevTLASInstancesNum = graphBuilder.AcquireExternalBufferView(m_prevTLASInstancesNumBuffer->GetFullView());
 
-	const lib::SharedPtr<rdr::Buffer>& instancesDefsBuffer = m_instancesDefsBuffers[scene.GetCurrentFrameRef().GetFrameIdx() % m_instancesDefsBuffers.size()];
-	rhi::RHIMappedByteBuffer rtInstancesDefs(instancesDefsBuffer->GetRHI());
+	const rg::RGBufferViewHandle tlasInstancesNum = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("TLAS Instances Num"), sizeof(Uint32));
+	graphBuilder.FillBuffer(RG_DEBUG_NAME("Reset TLAS Instances Num"), tlasInstancesNum, 0u, sizeof(Uint32), 0u);
 
-	Uint32 currentInstanceIdx = 0u;
+	const PersistentGPUArray<RTInstanceGPUData>& gpuInstances = scene.rt.GetGPUInstances();
 
-	const auto processRTInstance = [&](RTInstanceHandle handle, const RTInstance& instance)
+	if (gpuInstances.GetElementsNum() > 0u)
 	{
-		const RayTracingGeometryProvider& rtGeo = instance.rtGeometry;
+		const rg::RGBufferViewHandle tlasInstancesData = graphBuilder.AcquireExternalBufferView(m_rtInstancesDataBuffer->GetFullView());
+		// Order of instances depends on atomics
+		tlasInstancesData->SetNonDeterministic();
 
-		const lib::Span<const RayTracingGeometryDefinition> rtGeometries = rtGeo.GetRayTracingGeometries();
+		const Real32 minAngularSize  = math::Utils::DegreesToRadians(viewSpec.GetSettings().rayTracing.instancesMinAngularSize);
+		const Real32 sinMinHalfAngle = std::sin(0.5f * minAngularSize);
 
-		MaterialSlotsChunk* materialsSlots = scene.materials.slots.Get(instance.materialSlots);
-		Uint32 currentSlotIdxInChunk = 0u;
+		BuildTLASInstancesConstants shaderConstants;
+		shaderConstants.instances            = graphBuilder.AcquireExternalBufferView(gpuInstances.GetBuffer()->GetFullView());
+		shaderConstants.geometries           = graphBuilder.AcquireExternalBufferView(RTGeometriesUnifiedData::Get().GetBuffer()->GetFullView());
+		shaderConstants.materialSets         = graphBuilder.AcquireExternalBufferView(MaterialSets::Get().GetGPUSets()->GetFullView());
+		shaderConstants.materialDraws        = graphBuilder.AcquireExternalBufferView(mat::MaterialsUnifiedData::Get().GetMaterialDrawsBuffer()->GetFullView());
+		shaderConstants.rwTLASInstancesNum   = tlasInstancesNum;
+		shaderConstants.rwTLASBuildInstances = tlasBuildInstances;
+		shaderConstants.rwTLASInstancesData  = tlasInstancesData;
+		shaderConstants.renderEntities       = scene.GetRenderEntitiesBuffer()->GetFullViewRef();
+		shaderConstants.instancesNum         = gpuInstances.GetElementsNum();
+		shaderConstants.viewLocation         = viewSpec.GetRenderView().GetLocation();
+		shaderConstants.sinMinHalfAngleSq    = math::Utils::Square(sinMinHalfAngle);
 
-		const RenderInstance* renderInstance = scene.GetInstances().Get(instance.instance);
+		graphBuilder.Dispatch(RG_DEBUG_NAME("Build TLAS Instances"),
+							  BuildTLASInstancesPSO::pso,
+							  math::Utils::DivideCeil(shaderConstants.instancesNum, 64u),
+							  rg::ShaderParams(shaderConstants));
+	}
 
-		const math::Matrix4f transform = renderInstance ? renderInstance->transform.matrix() : math::Matrix4f::Identity();
-		const rhi::TLASInstanceDefinition::TransformMatrix transformMatrix = transform.topLeftCorner<3, 4>();
+	if (m_prevMaxTLASInstancesNum > 0u)
+	{
+		ClearTLASInstancesConstants shaderConstants;
+		shaderConstants.tlasInstancesNum     = tlasInstancesNum;
+		shaderConstants.prevTLASInstancesNum = prevTLASInstancesNum;
+		shaderConstants.rwTLASBuildInstances = tlasBuildInstances;
 
-		for(SizeType idx = 0; idx < rtGeometries.size(); ++idx)
-		{
-			SPT_CHECK(materialsSlots != nullptr);
+		graphBuilder.Dispatch(RG_DEBUG_NAME("Clear TLAS Instances"),
+							  ClearTLASInstancesPSO::pso,
+							  math::Utils::DivideCeil(m_prevMaxTLASInstancesNum, 64u),
+							  rg::ShaderParams(shaderConstants));
+	}
 
-			const RayTracingGeometryDefinition& rtGeometry   = rtGeometries[idx];
-			const ecs::EntityHandle material                 = materialsSlots->slots[currentSlotIdxInChunk++];
-			const mat::MaterialProxyComponent& materialProxy = material.get<const mat::MaterialProxyComponent>();
-			SPT_CHECK_MSG(!materialProxy.params.IsDataOnly(), "Geometry doesn't support data-only materials");
+	graphBuilder.CopyBuffer(RG_DEBUG_NAME("Store TLAS Instances Num"), tlasInstancesNum, 0u, prevTLASInstancesNum, 0u, sizeof(Uint32));
 
-			if(materialProxy.SupportsRayTracing() && !!rtGeometry.blas)
-			{
-				const Uint32 instanceIdx = currentInstanceIdx++;
-				SPT_CHECK(instanceIdx < RTScene::maxInstancesNum);
-
-				EMaterialRTFlags materialRTFlags = EMaterialRTFlags::None;
-				if (materialProxy.params.doubleSided)
-				{
-					lib::AddFlag(materialRTFlags, EMaterialRTFlags::DoubleSided);
-				}
-
-				RTInstanceData rtInstance;
-				rtInstance.entity                 = GetInstanceGPUDataPtr(instance.instance);
-				rtInstance.materialDataHandle     = materialProxy.GetMaterialDataHandle();
-				rtInstance.metarialRTFlags        = static_cast<Uint16>(materialRTFlags);
-				rtInstance.instanceType           = static_cast<Uint16>(instance.type);
-				rtInstance.indicesDataUGBOffset   = rtGeometry.indicesDataUGBOffset;
-				rtInstance.locationsDataUGBOffset = rtGeometry.locationsDataUGBOffset;
-				rtInstance.uvsDataUGBOffset       = rtGeometry.uvsDataUGBOffset;
-				rtInstance.normalsDataUGBOffset   = rtGeometry.normalsDataUGBOffset;
-				rtInstance.uvsMin                 = rtGeometry.uvsMin;
-				rtInstance.uvsRange               = rtGeometry.uvsRange;
-
-				rtInstances[instanceIdx] = rtInstance;
-
-				mat::RTHitGroupPermutation hitGroupPermutation;
-				hitGroupPermutation.SHADER = materialProxy.params.shader;
-				const Uint32 hitGroupIdx = mat::MaterialsSubsystem::Get().GetRTHitGroupIdx(hitGroupPermutation);
-
-				ETLASGeometryMask mask = ETLASGeometryMask::Opaque;
-				if (materialProxy.params.transparent)
-				{
-					mask = ETLASGeometryMask::Transparent;
-				}
-
-				rhi::TLASInstanceDefinition tlasInstance;
-				tlasInstance.transform       = transformMatrix;
-				tlasInstance.blasAddress     = rtGeometry.blas->GetRHI().GetDeviceAddress();
-				tlasInstance.customIdx       = instanceIdx;
-				tlasInstance.sbtRecordOffset = hitGroupIdx;
-				tlasInstance.mask            = static_cast<Uint32>(mask);
-
-				if (!materialProxy.params.customOpacity)
-				{
-					lib::AddFlag(tlasInstance.flags, rhi::ETLASInstanceFlags::ForceOpaque);
-				}
-
-				if (materialProxy.params.doubleSided)
-				{
-					lib::AddFlag(tlasInstance.flags, rhi::ETLASInstanceFlags::FacingCullDisable);
-				}
-
-				rhi::RHIASUtils::CopyInstanceDefinitionToBuffer(rtInstancesDefs, instanceIdx, tlasInstance);
-			}
-
-			if (currentSlotIdxInChunk >= materialsSlots->slots.size())
-			{
-				currentSlotIdxInChunk = 0u;
-				materialsSlots = scene.materials.slots.Get(materialsSlots->next);
-			}
-		}
-	};
-
-	scene.rt.instances.ForEach(processRTInstance);
-
-	const Uint32 instancesNum = currentInstanceIdx;
+	const Uint32 maxTLASInstancesNum = scene.rt.GetGeometriesNum();
+	m_prevMaxTLASInstancesNum = maxTLASInstancesNum;
 
 	const rg::RGBufferViewHandle scratchBuffer = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("TLAS Builder Scratch Buffer"), m_tlas->GetRHI().GetBuildScratchSize(), rhi::EMemoryUsage::GPUOnly);
 	scratchBuffer->SetNonDeterministic();
 
+	// The number of written instances is known only on the GPU. The rest is inactive
 	graphBuilder.BuildTLAS(RG_DEBUG_NAME("Build Scene TLAS"), 
 			rg::TLASBuildCommand
 			{
 				.tlas                   = m_tlas,
-				.instanceDefsBufferView = graphBuilder.AcquireExternalBufferView(instancesDefsBuffer->GetFullView()),
-				.instancesNum           = instancesNum,
+				.instanceDefsBufferView = tlasBuildInstances,
+				.instancesNum           = maxTLASInstancesNum,
 				.scratchBufferView      = scratchBuffer
 			});
+}
 
-	if (instancesNum > 0)
+rg::RGBufferViewHandle RayTracingRenderSystem::AcquireTLASBuildInstancesBuffer(rg::RenderGraphBuilder& graphBuilder)
+{
+	const Bool createBuffers = !m_tlasBuildInstancesBuffer;
+
+	if (createBuffers)
 	{
-		const rg::RGBufferViewHandle rtInstancesBuffer = graphBuilder.AcquireExternalBufferView(m_rtInstancesDataBuffer->GetFullView());
-		const rg::RGBufferViewHandle rtInstancesStagingBuffer = graphBuilder.AcquireExternalBufferView(currentFrameStagingBuffer->GetFullView());
+		SPT_CHECK(rhi::RHIASUtils::GetInstancesBufferSize(1u) == sizeof(rdr::HLSLStorage<TLASBuildInstanceData>));
 
-		// Non-deterministic due to pointers
-		rtInstancesBuffer->SetNonDeterministic();
+		const rhi::BufferDefinition tlasBuildInstancesDef(rhi::RHIASUtils::GetInstancesBufferSize(m_tlasCapacity),
+														  lib::Flags(rhi::EBufferUsage::DeviceAddress, rhi::EBufferUsage::ASBuildInputReadOnly, rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst));
+		m_tlasBuildInstancesBuffer = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("TLAS Build Instances Buffer"), tlasBuildInstancesDef, rhi::EMemoryUsage::GPUOnly);
 
-		graphBuilder.CopyBuffer(RG_DEBUG_NAME("Upload RT Instances Data"),
-								rtInstancesStagingBuffer, 0,
-								rtInstancesBuffer, 0,
-								instancesNum * sizeof(rdr::HLSLStorage<RTInstanceData>));
+		const rhi::BufferDefinition instancesNumDef(sizeof(Uint32), lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst));
+		m_prevTLASInstancesNumBuffer = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("Prev TLAS Instances Num"), instancesNumDef, rhi::EMemoryUsage::GPUOnly);
 	}
+
+	const rg::RGBufferViewHandle tlasBuildInstances = graphBuilder.AcquireExternalBufferView(m_tlasBuildInstancesBuffer->GetFullView());
+	tlasBuildInstances->SetNonDeterministic();
+
+	if (createBuffers)
+	{
+		graphBuilder.FillBuffer(RG_DEBUG_NAME("Clear TLAS Build Instances Buffer"), tlasBuildInstances, 0u, tlasBuildInstances->GetSize(), 0u);
+	}
+
+	return tlasBuildInstances;
 }
 
 } // spt::rsc

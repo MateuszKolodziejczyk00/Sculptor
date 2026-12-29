@@ -209,36 +209,82 @@ static void PreprocessFileDependencies(lib::String& sourceCode, ShaderCompilatio
 #endif // WITH_SHADERS_HOT_RELOAD
 
 #if SPT_SHADERS_DEBUG_FEATURES
+static lib::String BuildHashedLiteralCode(lib::HashedString literal)
+{
+	const Uint64 literalHash = static_cast<Uint64>(literal.GetKey());
+
+	const Uint32 literalLow = static_cast<Uint32>(literalHash & 0xFFFFFFFF);
+	const Uint32 literalHigh = static_cast<Uint32>(literalHash >> 32);
+
+	return std::format("debug::CreateLiteral(uint2({}, {}))", literalLow, literalHigh);
+}
+
+static lib::String BuildTextLiteralCode(lib::StringView text)
+{
+	SPT_CHECK(!text.empty());
+
+	lib::String code = std::format("Array<uint, {}>(", text.size());
+
+	constexpr SizeType maxCharacterCodeLength = lib::StringView("126u, ").size();
+	code.reserve(code.size() + text.size() * maxCharacterCodeLength);
+
+	for (const char character : text)
+	{
+		code += std::format("{}u, ", static_cast<Uint32>(character));
+	}
+
+	// Replace the separator after the last character with the closing bracket
+	code.replace(code.size() - 2u, 2u, ")");
+
+	return code;
+}
+
 static void PreprocessShaderLiterals(lib::String& sourceCode, ShaderCompilationMetaData& outMetaData)
 {
 	SPT_PROFILER_FUNCTION();
 
-	static const std::regex shaderLiteralRegex(R"~(L"[^"]*")~");
+	// Plain strings are matched too, so that prefixes inside of them are not treated as literals
+	static const std::regex shaderLiteralRegex(R"~(([LT])"([^"\\\n]*(?:\\.[^"\\\n]*)*)"|"[^"\\\n]*(?:\\.[^"\\\n]*)*")~");
+	static const std::regex printableTextRegex(R"~([ -\[\]-~]+)~");
 
-	auto shaderLiteralsIt = std::sregex_iterator(std::cbegin(sourceCode), std::cend(sourceCode), shaderLiteralRegex);
+	lib::String result;
+	result.reserve(sourceCode.size());
 
-	while (shaderLiteralsIt != std::sregex_iterator())
+	auto copiedEnd = sourceCode.cbegin();
+
+	for (std::sregex_iterator it(sourceCode.cbegin(), sourceCode.cend(), shaderLiteralRegex); it != std::sregex_iterator(); ++it)
 	{
-		const std::smatch& literalMatch = *shaderLiteralsIt;
-		SPT_CHECK(literalMatch.size() == 1);
-		const lib::String matchString = literalMatch[0].str();
-		const lib::StringView literalString(matchString.cbegin() + 2, matchString.cbegin() + matchString.length() - 1);
-		const lib::HashedString literal = literalString;
+		const std::smatch& literalMatch = *it;
+		if (!literalMatch[1].matched)
+		{
+			continue;
+		}
 
-		const Uint64 literalHash = static_cast<Uint64>(literal.GetKey());
+		const lib::String literal = literalMatch[2].str();
 
-		const Uint32 literalLow = static_cast<Uint32>(literalHash & 0xFFFFFFFF);
-		const Uint32 literalHigh = static_cast<Uint32>(literalHash >> 32);
+		lib::String literalShaderCode;
+		if (*literalMatch[1].first == 'L')
+		{
+			literalShaderCode = BuildHashedLiteralCode(literal);
+			outMetaData.AddDebugLiteral(literal);
+		}
+		else if (std::regex_match(literal, printableTextRegex))
+		{
+			literalShaderCode = BuildTextLiteralCode(literal);
+		}
+		else
+		{
+			SPT_LOG_ERROR(ShaderMetaDataPrerpocessor, "Text literal {} must be printable ASCII, not empty and without escapes", literalMatch.str());
+			continue;
+		}
 
-		const lib::String literalShaderCode = std::format("debug::CreateLiteral(uint2({}, {}))", literalLow, literalHigh);
-
-		sourceCode.replace(shaderLiteralsIt->prefix().length(), literalMatch.length(), literalShaderCode);
-
-		// Always search for new struct from the beginning, because we're modifying source code during loop
-		shaderLiteralsIt = std::sregex_iterator(std::cbegin(sourceCode), std::cend(sourceCode), shaderLiteralRegex);
-
-		outMetaData.AddDebugLiteral(literal);
+		result.append(copiedEnd, literalMatch[0].first);
+		result += literalShaderCode;
+		copiedEnd = literalMatch[0].second;
 	}
+
+	result.append(copiedEnd, sourceCode.cend());
+	sourceCode = std::move(result);
 }
 #endif // SPT_SHADERS_DEBUG_FEATURES
 

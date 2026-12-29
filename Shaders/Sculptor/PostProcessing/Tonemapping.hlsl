@@ -208,10 +208,18 @@ void TonemappingCS(CS_INPUT input)
 
 	if(CONSTS->debugGeometry.IsValid())
 	{
-		const float2 uv = coords * CONSTS->pixelSize;
+		const float2 uv = (coords + 0.5f) * CONSTS->pixelSize;
 		const float4 debugGeometry = CONSTS->debugGeometry.SampleLevel(BindlessSamplers::LinearClampEdge(), uv);
 		color = lerp(color, debugGeometry.rgb, debugGeometry.a);
 	}
+
+#if SHADER_DEBUG_OVERLAY
+	if(CONSTS->debugOverlay.IsValid())
+	{
+		const float4 debugOverlay = CONSTS->debugOverlay.Load(coords);
+		color = color * (1.f - debugOverlay.a) + debugOverlay.rgb;
+	}
+#endif // SHADER_DEBUG_OVERLAY
 
 	color = LinearTosRGB(color);
 

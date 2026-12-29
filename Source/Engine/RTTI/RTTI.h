@@ -110,6 +110,10 @@ struct RTTIEnum : public RTTIPrimitive
 
 RTTI_API lib::MemoryArena& GetRTTIArena();
 
+#if SPT_ENABLE_MEMORY_TRACKING
+RTTI_API lib::MemoryArenasRegistry& GetMemoryArenasRegistry();
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
 RTTI_API void RegisterType(const RTTIPrimitive& prim);
 
 RTTI_API const RTTIPrimitive* GetType(lib::RuntimeTypeInfo type);

@@ -28,22 +28,15 @@ public:
 	void RenderPerFrame(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const lib::DynamicPushArray<ViewRenderingSpec*>& viewSpecs, const SceneRendererSettings& settings);
 	// End SceneRenderSystem overrides
 
-	const GeometryPassDataCollection& GetCachedOpaqueGeometryPassData() const;
-	const GeometryPassDataCollection& GetCachedTransparentGeometryPassData() const;
+	const GeometryPassDataCollection& GetGeometryPassData(mat::EDrawList drawList) const { return m_geometryPassData[mat::GetDrawListIdx(drawList)]; }
 
 private:
 
-	struct CachedSMBatches
-	{
-		GeometryPassDataCollection opaqueGeometryPassData;
-		GeometryPassDataCollection transparentGeometryPassData;
-	};
-
 	void RenderPerView(rg::RenderGraphBuilder& graphBuilder, const RenderScene& renderScene, ViewRenderingSpec& viewSpec);
 
-	CachedSMBatches CacheStaticMeshBatches() const;
+	void UpdateGeometryPassData(rg::RenderGraphBuilder& graphBuilder);
 
-	CachedSMBatches m_cachedSMBatches;
+	lib::StaticArray<GeometryPassDataCollection, mat::drawListsNum> m_geometryPassData;
 };
 
 } // spt::rsc

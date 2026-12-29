@@ -21,4 +21,11 @@ void JobSystem::Shutdown()
 	tcx::ShutdownThreadContext();
 }
 
+#if SPT_ENABLE_MEMORY_TRACKING
+lib::MemoryArenasRegistry& GetMemoryArenasRegistry()
+{
+	return lib::GetMemoryArenasRegistry();
+}
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
 } // spt::js

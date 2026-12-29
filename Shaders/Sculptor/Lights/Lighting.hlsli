@@ -17,17 +17,6 @@
 #error "View shading requires scene constants (directional lights and height fog)"
 #endif // PARAM_RenderSceneConstants
 
-// Based on https://themaister.net/blog/2020/01/10/clustered-shading-evolution-in-granite/
-uint ClusterMaskRange(uint mask, uint2 range, uint startIdx)
-{
-	range.x = clamp(range.x, startIdx, startIdx + 32u);
-	range.y = clamp(range.y + 1u, range.x, startIdx + 32u);
-
-	const uint numBits = range.y - range.x;
-	const uint rangeMask = numBits == 32 ? 0xffffffffu : ((1u << numBits) - 1u) << (range.x - startIdx);
-	return mask & uint(rangeMask);
-}
-
 
 struct ClusterInfo
 {
@@ -70,7 +59,7 @@ void CalcReflectedLuminance<TLightingAccumulator : ILightingAccumulator>(in Shad
 	const uint tileLightsDataOffset = GetLightsTileDataOffset(lightsTileCoords, PARAM_ViewShadingParams->lightsData->tilesNum, PARAM_ViewShadingParams->lightsData->localLights32Num);
 	
 	const uint clusterIdx = cluster.linearDepth / PARAM_ViewShadingParams->lightsData->zClusterLength;
-	const uint2 clusterRange = clusterIdx < PARAM_ViewShadingParams->lightsData->zClustersNum ? PARAM_ViewShadingParams->diClustersRanges[clusterIdx] : uint2(0u, 0u);
+	const uint2 clusterRange = clusterIdx < PARAM_ViewShadingParams->lightsData->zClustersNum ? PARAM_ViewShadingParams->diClustersRanges[clusterIdx] : uint2(0xffffffffu, 0u);
 	
 	{
 		const float3 waveBoundsMin = WaveActiveMin(geometry.location);
@@ -141,43 +130,6 @@ void CalcReflectedLuminance<TLightingAccumulator : ILightingAccumulator>(in Shad
 }
 
 
-#if SPT_META_PARAM_DEBUG_FEATURES
-void TiledShadingDebug(in uint2 pixelCoords, in ShadedSurface surface, in SurfaceGeometry geometry, in ClusterInfo cluster)
-{
-	const uint2 lightsTileCoords = GetLightsTile(cluster.uv, PARAM_ViewShadingParams->lightsData->tileSize);
-	const uint tileLightsDataOffset = GetLightsTileDataOffset(lightsTileCoords, PARAM_ViewShadingParams->lightsData->tilesNum, PARAM_ViewShadingParams->lightsData->localLights32Num);
-	
-	const uint clusterIdx = cluster.linearDepth / PARAM_ViewShadingParams->lightsData->zClusterLength;
-	const uint2 clusterRange = clusterIdx < PARAM_ViewShadingParams->lightsData->zClustersNum ? PARAM_ViewShadingParams->diClustersRanges[clusterIdx] : uint2(0u, 0u);
-
-	uint lightsNum = 0u;
-
-	for(uint i = clusterRange.x / 32u; i <= clusterRange.y / 32u; ++i)
-	{
-		uint lightsMask = PARAM_ViewShadingParams->diTilesLightsMask[tileLightsDataOffset + i];
-		lightsMask = ClusterMaskRange(lightsMask, clusterRange, i << 5u);
-
-		while(lightsMask != 0u)
-		{
-			const uint maskBitIdx = firstbitlow(lightsMask);
-
-			const uint lightIdx = i * 32 + maskBitIdx;
-			const LocalLightInterface localLight = PARAM_ViewShadingParams->localLights[lightIdx];
-
-			++lightsNum;
-
-			lightsMask &= ~(1u << maskBitIdx);
-		}
-	}
-
-	if(lightsNum > 0u)
-	{
-		debug::WriteDebugPixelOnScreen(pixelCoords, float4(lerp(float3(0.f, 1.f, 1.f), float3(1.f, 0.f, 0.f), saturate(lightsNum / 32u)), 0.5f));
-	}
-}
-#endif // SPT_META_PARAM_DEBUG_FEATURES
-
-
 struct InScatteringParams
 {
 	float2 uv;
@@ -226,7 +178,7 @@ float3 ComputeLocalLightsInScattering(in InScatteringParams params)
 	const uint tileLightsDataOffset = GetLightsTileDataOffset(lightsTileCoords, PARAM_ViewShadingParams->lightsData->tilesNum, PARAM_ViewShadingParams->lightsData->localLights32Num);
 	
 	const uint clusterIdx = params.linearDepth / PARAM_ViewShadingParams->lightsData->zClusterLength;
-	const uint2 clusterRange = clusterIdx < PARAM_ViewShadingParams->lightsData->zClustersNum ? PARAM_ViewShadingParams->scatteringClustersRanges[clusterIdx] : uint2(0u, 0u);
+	const uint2 clusterRange = clusterIdx < PARAM_ViewShadingParams->lightsData->zClustersNum ? PARAM_ViewShadingParams->scatteringClustersRanges[clusterIdx] : uint2(0xffffffffu, 0u);
 	
 	// Lights are culled once per wave against the bounds of all lanes' locations, so that the shading loop below is wave-uniform
 	const float3 waveBoundsMin = WaveActiveMin(params.worldLocation);

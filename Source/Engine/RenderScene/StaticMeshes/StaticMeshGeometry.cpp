@@ -28,6 +28,7 @@ StaticMeshUnifiedData::StaticMeshUnifiedData()
 
 	m_submeshesBuffer		= createBufferImpl(RENDERER_RESOURCE_NAME("Static Meshes Submeshes Buffer"), 1024 * 8 * sizeof(SubmeshGPUData));
 	m_meshletsBuffer		= createBufferImpl(RENDERER_RESOURCE_NAME("Static Meshes Meshlets Buffer"), 1024 * 512 * sizeof(MeshletGPUData));
+	m_meshesBuffer			= createBufferImpl(RENDERER_RESOURCE_NAME("Static Meshes Meshes Buffer"), 1024 * 8 * sizeof(MeshGPUData));
 
 	rdr::GPUApi::GetOnRendererCleanupDelegate().AddLambda([this]
 															{
@@ -36,7 +37,7 @@ StaticMeshUnifiedData::StaticMeshUnifiedData()
 }
 
 
-StaticMeshGeometryData StaticMeshUnifiedData::BuildStaticMeshData(lib::DynamicArray<SubmeshGPUData>& submeshes, lib::DynamicArray<MeshletGPUData>& meshlets, rhi::RHIVirtualAllocation geometryDataSuballocation)
+StaticMeshGeometryData StaticMeshUnifiedData::BuildStaticMeshData(lib::DynamicArray<SubmeshGPUData>& submeshes, lib::DynamicArray<MeshletGPUData>& meshlets, const math::Vector3f& boundingSphereCenter, Real32 boundingSphereRadius, rhi::RHIVirtualAllocation geometryDataSuballocation)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -99,10 +100,23 @@ StaticMeshGeometryData StaticMeshUnifiedData::BuildStaticMeshData(lib::DynamicAr
 	rdr::UploadDataToBuffer(lib::Ref(m_meshletsBuffer),		meshletsSuballocation.GetOffset(),		reinterpret_cast<const Byte*>(hlslMeshlets.data()),		meshletsDataSize);
 	rdr::UploadDataToBuffer(lib::Ref(m_submeshesBuffer),	submeshesSuballocation.GetOffset(),		reinterpret_cast<const Byte*>(hlslSubmeshes.data()),	submeshesDataSize);
 
+	const rhi::VirtualAllocationDefinition meshSuballocationDef(sizeof(rdr::HLSLStorage<MeshGPUData>), sizeof(rdr::HLSLStorage<MeshGPUData>), rhi::EVirtualAllocationFlags::PreferMinMemory);
+	const rhi::RHIVirtualAllocation meshSuballocation = m_meshesBuffer->GetRHI().CreateSuballocation(meshSuballocationDef);
+	SPT_CHECK(meshSuballocation.IsValid());
+
+	MeshGPUData mesh;
+	mesh.submeshes            = SubmeshsGPUSpan(static_cast<Uint32>(submeshesSuballocation.GetOffset()), static_cast<Uint32>(submeshes.size()));
+	mesh.boundingSphereCenter = boundingSphereCenter;
+	mesh.boundingSphereRadius = boundingSphereRadius;
+
+	const rdr::HLSLStorage<MeshGPUData> hlslMesh = mesh;
+	rdr::UploadDataToBuffer(lib::Ref(m_meshesBuffer), meshSuballocation.GetOffset(), reinterpret_cast<const Byte*>(&hlslMesh), sizeof(hlslMesh));
+
 	StaticMeshGeometryData geometryData;
 	geometryData.submeshesSuballocation		= submeshesSuballocation;
 	geometryData.meshletsSuballocation		= meshletsSuballocation;
 	geometryData.geometrySuballocation		= geometryDataSuballocation;
+	geometryData.meshSuballocation			= meshSuballocation;
 
 	return geometryData;
 }
@@ -112,6 +126,7 @@ StaticMeshGeometryBuffers StaticMeshUnifiedData::GetGeometryBuffers() const
 	StaticMeshGeometryBuffers buffers;
 	buffers.submeshesArray = m_submeshesBuffer->GetFullViewRef();
 	buffers.meshletsArray  = m_meshletsBuffer->GetFullViewRef();
+	buffers.meshesArray    = m_meshesBuffer->GetFullViewRef();
 	return buffers;
 }
 
@@ -119,6 +134,7 @@ void StaticMeshUnifiedData::DestroyResources()
 {
 	m_submeshesBuffer.reset();
 	m_meshletsBuffer.reset();
+	m_meshesBuffer.reset();
 }
 
 } // spt::rsc

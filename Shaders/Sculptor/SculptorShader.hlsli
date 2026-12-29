@@ -60,6 +60,7 @@
 
 #include "Debug/DebugMessage.hlsli"
 #include "Debug/GPUDebugRenderer.hlsli"
+#include "Debug/DebugScreen.hlsli"
 
 #else
 

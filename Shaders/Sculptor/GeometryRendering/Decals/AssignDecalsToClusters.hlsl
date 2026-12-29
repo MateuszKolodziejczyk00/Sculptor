@@ -26,7 +26,7 @@ void AssignDecalsToClustersCS(uint3 globalID : SV_DispatchThreadID)
 
 	const float4x4 decalToWorld = decal.decalToWorld;
 
-	const DecalBoxVS box = GetDecalBoxVS(decalToWorld, VIEW->sceneView.viewMatrix);
+	const OrientedBoxVS box = GetOrientedBoxVS(decalToWorld, VIEW->sceneView.viewMatrix);
 	const float radius = sqrt(dot(box.halfAxes[0], box.halfAxes[0]) + dot(box.halfAxes[1], box.halfAxes[1]) + dot(box.halfAxes[2], box.halfAxes[2]));
 
 	const float3 centerWS = float3(decalToWorld[0][3], decalToWorld[1][3], decalToWorld[2][3]);
@@ -86,7 +86,7 @@ void AssignDecalsToClustersCS(uint3 globalID : SV_DispatchThreadID)
 					continue;
 				}
 
-				if (!IsDecalBoxOverlappingAABB(box, boundsMinVS, boundsMaxVS))
+				if (!IsOrientedBoxOverlappingAABB(box, boundsMinVS, boundsMaxVS))
 				{
 					continue;
 				}

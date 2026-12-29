@@ -20,6 +20,21 @@ static VkAccessFlags2 GetVulkanAccessFlags(const rhi::BarrierTextureTransitionDe
 
 	VkAccessFlags2 flags = 0;
 
+	// All commands can access texture in any way, regardless of layout
+	if (lib::HasAnyFlag(transitionTarget.stage, rhi::EPipelineStage::ALL_COMMANDS))
+	{
+		if (lib::HasAnyFlag(rhiFlags, rhi::EAccessType::Read))
+		{
+			lib::AddFlag(flags, VK_ACCESS_2_MEMORY_READ_BIT);
+		}
+		if (lib::HasAnyFlag(rhiFlags, rhi::EAccessType::Write))
+		{
+			lib::AddFlag(flags, VK_ACCESS_2_MEMORY_WRITE_BIT);
+		}
+
+		return flags;
+	}
+
 	switch (transitionTarget.layout)
 	{
 	case rhi::ETextureLayout::Undefined:
@@ -95,7 +110,7 @@ static VkAccessFlags2 GetVulkanBufferAccessFlags(rhi::EAccessType access, rhi::E
 
 	if (lib::HasAnyFlag(access, rhi::EAccessType::Read))
 	{
-		if (lib::HasAnyFlag(stage, lib::Flags(rhi::EPipelineStage::TopOfPipe, rhi::EPipelineStage::BottomOfPipe)) || stage == rhi::EPipelineStage::None)
+		if (lib::HasAnyFlag(stage, lib::Flags(rhi::EPipelineStage::TopOfPipe, rhi::EPipelineStage::BottomOfPipe, rhi::EPipelineStage::ALL_COMMANDS)) || stage == rhi::EPipelineStage::None)
 		{
 			lib::AddFlag(result, VK_ACCESS_2_MEMORY_READ_BIT);
 		}
@@ -140,7 +155,7 @@ static VkAccessFlags2 GetVulkanBufferAccessFlags(rhi::EAccessType access, rhi::E
 	}
 	if (lib::HasAnyFlag(access, rhi::EAccessType::Write))
 	{
-		if (lib::HasAnyFlag(stage, lib::Flags(rhi::EPipelineStage::TopOfPipe, rhi::EPipelineStage::BottomOfPipe)) || stage == rhi::EPipelineStage::None)
+		if (lib::HasAnyFlag(stage, lib::Flags(rhi::EPipelineStage::TopOfPipe, rhi::EPipelineStage::BottomOfPipe, rhi::EPipelineStage::ALL_COMMANDS)) || stage == rhi::EPipelineStage::None)
 		{
 			lib::AddFlag(result, VK_ACCESS_2_MEMORY_WRITE_BIT);
 		}

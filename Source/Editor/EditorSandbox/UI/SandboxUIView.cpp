@@ -277,6 +277,15 @@ void SandboxUIView::DrawRendererSettings()
 
 	ImGui::Checkbox("One Frame Debug Mouse Pos", &m_renderer.oneFrameDebugMousePosition);
 
+	ImGui::BeginDisabled(m_renderer.oneFrameDebugMousePosition);
+	ImGui::Checkbox("Keep Debug Pixel", &m_renderer.keepDebugPixel);
+	ImGui::EndDisabled();
+
+	if (ImGui::Button("Reset Shader Debug UI"))
+	{
+		m_renderer.resetShaderDebugUI = true;
+	}
+
 	if (ImGui::Button("Reset Persistent Debug Geometry"))
 	{
 		m_renderer.resetPersistentDebugs = true;

@@ -24,6 +24,34 @@ struct NonThreadSafeExtension {};
 } // priv
 
 
+#if SPT_ENABLE_MEMORY_TRACKING
+class MemoryArenaBase;
+
+template<Bool isThreadSafe>
+class ConcreteMemoryArena;
+
+
+struct MemoryArenaStats
+{
+	const char* name          = nullptr;
+	Uint64      usedBytes     = 0u;
+	Uint64      commitedBytes = 0u;
+	Uint64      reservedBytes = 0u;
+};
+
+
+struct MemoryArenasRegistry
+{
+	lib::Lock        lock;
+	MemoryArenaBase* head = nullptr;
+};
+
+
+// SculptorLib is linked statically, so every DLL and exe has its own registry
+SCULPTOR_LIB_API MemoryArenasRegistry& GetMemoryArenasRegistry();
+#endif // SPT_ENABLE_MEMORY_TRACKING
+
+
 class SCULPTOR_LIB_API MemoryArenaBase
 {
 public:
@@ -32,6 +60,10 @@ public:
 	~MemoryArenaBase();
 
 	void Reset() { m_currentAddress = m_baseAddress; }
+
+#if SPT_ENABLE_MEMORY_TRACKING
+	static lib::Span<MemoryArenaStats> CollectStats(MemoryArenasRegistry& registry, ConcreteMemoryArena<false>& statsArena);
+#endif // SPT_ENABLE_MEMORY_TRACKING
 
 protected:
 
@@ -70,6 +102,12 @@ private:
 	Uint64 m_commitedEnd     = 0u;
 	Uint64 m_reservedEnd     = 0u;
 	Bool  m_isSubArena       = false;
+
+#if SPT_ENABLE_MEMORY_TRACKING
+	MemoryArenasRegistry* m_registry    = nullptr;
+	MemoryArenaBase*      m_prevTracked = nullptr;
+	MemoryArenaBase*      m_nextTracked = nullptr;
+#endif // SPT_ENABLE_MEMORY_TRACKING
 };
 
 

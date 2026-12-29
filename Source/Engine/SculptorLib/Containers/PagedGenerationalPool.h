@@ -3,6 +3,7 @@
 #include "SculptorCoreTypes.h"
 
 #include "Allocators/MemoryArena.h"
+#include "Containers/Span.h"
 #include "Utility/Threading/Spinlock.h"
 #include "Utility/Threading/ThreadUtils.h"
 #include "Math/MathUtils.h"
@@ -34,9 +35,12 @@ struct PoolStatistcs
 };
 
 
-template<typename TType>
+// Each root word adds 262 144 elements to the max capacity
+template<typename TType, Uint32 rootWordsNum = 1u>
 class PagedGenerationalPool
 {
+	SPT_STATIC_CHECK(rootWordsNum >= 1u);
+
 	struct Page
 	{
 		std::atomic<Uint64>          isOccpuedied    = 0u;
@@ -49,24 +53,63 @@ class PagedGenerationalPool
 		SPT_ALIGNAS_CACHE_LINE InstancesArray instances;
 	};
 
+	struct HierarchyNode
+	{
+		Uint64 isAnyOccupied      = 0ull;
+		Uint64 isAnyFree          = ~0ull;
+		Uint64 isAnyDirty         = 0ull;
+		Uint64 isAnyPendingDelete = 0ull;
+		lib::Spinlock lock;
+	};
+
+	struct RootMask
+	{
+		void Set(Uint64 nodeIdx)
+		{
+			words[nodeIdx / 64u].fetch_or(1ull << (nodeIdx % 64u));
+		}
+
+		void Unset(Uint64 nodeIdx)
+		{
+			words[nodeIdx / 64u].fetch_and(~(1ull << (nodeIdx % 64u)));
+		}
+
+		Bool IsSet(Uint64 nodeIdx) const
+		{
+			return (words[nodeIdx / 64u].load() & (1ull << (nodeIdx % 64u))) != 0ull;
+		}
+
+		lib::StaticArray<std::atomic<Uint64>, rootWordsNum> words = {};
+	};
+
+	static constexpr Uint32 s_elementsPerNode = 64u * 64u;
+	static constexpr Uint64 s_maxElementsNum  = static_cast<Uint64>(rootWordsNum) * 64u * s_elementsPerNode;
+
+	SPT_STATIC_CHECK_MSG(s_maxElementsNum < 0xFFFFFFFFu, "Element indices must be lower than the invalid handle index");
+
 public:
 
 	using Handle = PagedGenerationalPoolHandle<TType>;
 
 	PagedGenerationalPool(const char* memoryArenaName, Uint32 commitedNumElements = 128u, Uint32 reservedNumElements = 128u * 1024u)
-		: m_pagesArena("Paged Arena", math::Utils::DivideCeil<Uint32>(commitedNumElements, 64u) * sizeof(Page), math::Utils::DivideCeil<Uint32>(reservedNumElements, 64u) * sizeof(Page))
+		: m_pagesArena("Paged Arena", ComputeArenaSize(commitedNumElements, reservedNumElements), ComputeArenaSize(reservedNumElements, reservedNumElements))
 	{
+		SPT_CHECK(reservedNumElements > 0u);
+		SPT_CHECK(reservedNumElements % s_elementsPerNode == 0u);
+		SPT_CHECK(reservedNumElements <= s_maxElementsNum);
+		SPT_CHECK(commitedNumElements <= reservedNumElements);
+
+		// Nodes must be the first allocation, growth of the pages is computed from their address
+		m_hierarchyNodes = m_pagesArena.AllocateSpan<HierarchyNode>(reservedNumElements / s_elementsPerNode);
+
 		const Uint64 initialNumPages = math::Utils::DivideCeil(commitedNumElements, 64u);
 
-		m_pages = reinterpret_cast<Page*>(m_pagesArena.Allocate(initialNumPages * sizeof(Page), alignof(Page)));
+		m_pages = m_pagesArena.AllocateSpan<Page>(initialNumPages).data();
 
 		m_numPages            = initialNumPages;
 		m_numInitializedPages = initialNumPages;
 
-		for (Uint64 i = 0; i < m_numPages; ++i)
-		{
-			new (&m_pages[i]) Page();
-		}
+		MarkAllNodesAsFree();
 	}
 
 	~PagedGenerationalPool()
@@ -84,18 +127,29 @@ public:
 		return m_numPages.load();
 	}
 
+	// Indices of all handles are lower
+	Uint32 GetNumSlots() const
+	{
+		return static_cast<Uint32>(m_numPages.load() * 64u);
+	}
+
 	template<typename... TArgs>
 	Handle Add(TArgs&&... args)
 	{
 		while (true)
 		{
-			const Uint64 rootIsAnyFree = m_rootIsAnyFree.load();
-			if (rootIsAnyFree == 0ull)
+			// Must start from the first word: a node can be used only after pages of all previous nodes are constructed
+			Uint64 rootWordIdx   = 0u;
+			Uint64 rootIsAnyFree = m_rootIsAnyFree.words[rootWordIdx].load();
+			while (rootIsAnyFree == 0ull)
 			{
-				return Handle{};
+				++rootWordIdx;
+				SPT_CHECK_MSG(rootWordIdx < GetUsedRootWordsNum(), "Pool is full, capacity: {} elements", m_hierarchyNodes.size() * s_elementsPerNode);
+
+				rootIsAnyFree = m_rootIsAnyFree.words[rootWordIdx].load();
 			}
 
-			const Uint64 firstFreeNodeIdx = math::Utils::LowestSetBitIdx(rootIsAnyFree);
+			const Uint64 firstFreeNodeIdx = (rootWordIdx * 64u) + math::Utils::LowestSetBitIdx(rootIsAnyFree);
 
 			HierarchyNode& node = m_hierarchyNodes[firstFreeNodeIdx];
 
@@ -112,7 +166,8 @@ public:
 				const Uint64 pageIdx = (firstFreeNodeIdx * 64u) + firstFreePageIdxInNode;
 				if (pageIdx >= m_numPages)
 				{
-					m_pagesArena.GrowTo((pageIdx + 1u) * sizeof(Page));
+					const Uint64 pagesOffset = reinterpret_cast<Uint64>(m_pages) - reinterpret_cast<Uint64>(m_hierarchyNodes.data());
+					m_pagesArena.GrowTo(pagesOffset + (pageIdx + 1u) * sizeof(Page));
 
 					Uint64 prevNumPages = m_numPages.load();
 					while (prevNumPages < (pageIdx + 1u))
@@ -158,7 +213,7 @@ public:
 					node.isAnyFree = (node.isAnyFree & ~(1ull << firstFreePageIdxInNode));
 					if (node.isAnyFree == 0ull)
 					{
-						m_rootIsAnyFree.fetch_and(~(1ull << firstFreeNodeIdx));
+						m_rootIsAnyFree.Unset(firstFreeNodeIdx);
 					}
 				}
 
@@ -167,8 +222,8 @@ public:
 				node.isAnyOccupied |= (1ull << firstFreePageIdxInNode);
 				node.isAnyDirty |= (1ull << firstFreePageIdxInNode);
 
-				m_rootIsAnyOccupied.fetch_or(1ull << firstFreeNodeIdx);
-				m_rootIsAnyDirty.fetch_or(1ull << firstFreeNodeIdx);
+				m_rootIsAnyOccupied.Set(firstFreeNodeIdx);
+				m_rootIsAnyDirty.Set(firstFreeNodeIdx);
 
 				return Handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + firstFreeInstanceIdx), .generation = generation };
 			}
@@ -189,10 +244,10 @@ public:
 			const HierarchyNode& node = m_hierarchyNodes[nodeIdx];
 			const Uint64 pageIdxInNode = pageIdx % 64u;
 
-			const Bool rootIsAnyOccupied      = (m_rootIsAnyOccupied.load() & (1ull << nodeIdx)) != 0ull;
-			const Bool rootIsAnyFree          = (m_rootIsAnyFree.load() & (1ull << nodeIdx)) != 0ull;
-			const Bool rootIsAnyDirty         = (m_rootIsAnyDirty.load() & (1ull << nodeIdx)) != 0ull;
-			const Bool rootIsAnyPendingDelete = (m_rootIsAnyPendingDelete.load() & (1ull << nodeIdx)) != 0ull;
+			const Bool rootIsAnyOccupied      = m_rootIsAnyOccupied.IsSet(nodeIdx);
+			const Bool rootIsAnyFree          = m_rootIsAnyFree.IsSet(nodeIdx);
+			const Bool rootIsAnyDirty         = m_rootIsAnyDirty.IsSet(nodeIdx);
+			const Bool rootIsAnyPendingDelete = m_rootIsAnyPendingDelete.IsSet(nodeIdx);
 
 			const Bool nodeIsAnyOccupied      = (node.isAnyOccupied != 0ull);
 			const Bool nodeIsAnyFree          = (node.isAnyFree != 0ull);
@@ -258,7 +313,7 @@ public:
 
 		if (instanceDeleted)
 		{
-			m_rootIsAnyPendingDelete.fetch_or(1ull << nodeIdx);
+			m_rootIsAnyPendingDelete.Set(nodeIdx);
 
 			SPT_MAYBE_UNUSED
 			const Uint32 prevOccupied = m_numOccupied.fetch_sub(1u);
@@ -287,7 +342,7 @@ public:
 
 		page.isDirty.fetch_or(1ull << instanceIdxInPage);
 		const Uint32 nodeIdx = pageIdx / 64u;
-		m_rootIsAnyDirty.fetch_or(1ull << nodeIdx);
+		m_rootIsAnyDirty.Set(nodeIdx);
 
 		const Uint32 pageIdxInNode = pageIdx % 64u;
 		m_hierarchyNodes[nodeIdx].isAnyDirty |= (1ull << pageIdxInNode);
@@ -296,76 +351,97 @@ public:
 	template<typename TFunc>
 	void Flush(TFunc&& callback)
 	{
-		Uint64 rootMask = m_rootIsAnyPendingDelete.exchange(0ull);
-		while (rootMask != 0ull)
+		for (Uint64 rootWordIdx = 0u; rootWordIdx < GetUsedRootWordsNum(); ++rootWordIdx)
 		{
-			const Uint64 nodeIdx = math::Utils::LowestSetBitIdx(rootMask);
-			rootMask &= ~(1ull << nodeIdx);
-
-			HierarchyNode& node = m_hierarchyNodes[nodeIdx];
-
+			Uint64 rootMask = m_rootIsAnyPendingDelete.words[rootWordIdx].exchange(0ull);
+			while (rootMask != 0ull)
 			{
-				lib::LockGuard lock(node.lock);
+				const Uint64 nodeIdxInWord = math::Utils::LowestSetBitIdx(rootMask);
+				rootMask &= ~(1ull << nodeIdxInWord);
 
-				Uint64 nodeMask = node.isAnyPendingDelete;
+				const Uint64 nodeIdx = (rootWordIdx * 64u) + nodeIdxInWord;
+				HierarchyNode& node = m_hierarchyNodes[nodeIdx];
+
+				{
+					lib::LockGuard lock(node.lock);
+
+					Uint64 nodeMask = node.isAnyPendingDelete;
+					while (nodeMask != 0ull)
+					{
+						const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
+						nodeMask &= ~(1ull << pageIdxInNode);
+
+						const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
+						Page& page = m_pages[pageIdx];
+
+						const Uint64 pagePendingDeletes = page.isPendingDelete.fetch_and(0ull);
+
+						if (pagePendingDeletes != 0ull)
+						{
+							{
+								Uint64 pageMask = pagePendingDeletes;
+								while (pageMask != 0ull)
+								{
+									const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
+									pageMask &= ~(1ull << instanceIdxInPage);
+
+									Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
+									callback(handle, page.instances[instanceIdxInPage].Get());
+									page.instances[instanceIdxInPage].Destroy();
+								}
+							}
+
+							const Uint64 prevPageIsOccupied = page.isOccpuedied.fetch_and(~pagePendingDeletes);
+							const Uint64 newPageIsOccupied = prevPageIsOccupied & ~pagePendingDeletes;
+
+							const Bool pageHasAnyOccupied = (newPageIsOccupied != 0ull);
+
+							if (!pageHasAnyOccupied)
+							{
+								node.isAnyOccupied &= ~(1ull << pageIdxInNode);
+
+								if (node.isAnyOccupied == 0ull)
+								{
+									m_rootIsAnyOccupied.Unset(nodeIdx);
+								}
+							}
+
+							if (prevPageIsOccupied == ~0ull)
+							{
+								node.isAnyFree |= (1ull << pageIdxInNode);
+								m_rootIsAnyFree.Set(nodeIdx);
+							}
+
+							page.isPendingDelete.fetch_and(0ull);
+						}
+					}
+
+					node.isAnyPendingDelete = 0ull;
+				}
+			}
+		}
+
+		for (Uint64 rootWordIdx = 0u; rootWordIdx < GetUsedRootWordsNum(); ++rootWordIdx)
+		{
+			Uint64 rootDirtyMask = m_rootIsAnyDirty.words[rootWordIdx].exchange(0ull);
+			while (rootDirtyMask != 0ull)
+			{
+				const Uint64 nodeIdxInWord = math::Utils::LowestSetBitIdx(rootDirtyMask);
+				rootDirtyMask &= ~(1ull << nodeIdxInWord);
+
+				const Uint64 nodeIdx = (rootWordIdx * 64u) + nodeIdxInWord;
+				HierarchyNode& node = m_hierarchyNodes[nodeIdx];
+
+				Uint64 nodeMask = node.isAnyDirty;
 				while (nodeMask != 0ull)
 				{
 					const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
 					nodeMask &= ~(1ull << pageIdxInNode);
 
-					const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
-					Page& page = m_pages[pageIdx];
-
-					const Uint64 pagePendingDeletes = page.isPendingDelete.fetch_and(0ull);
-
-					if (pagePendingDeletes != 0ull)
-					{
-						// Destroyed instances must not be visited by ForEachDirty
-						const Uint64 prevPageIsDirty = page.isDirty.fetch_and(~pagePendingDeletes);
-						if ((prevPageIsDirty & ~pagePendingDeletes) == 0ull)
-						{
-							node.isAnyDirty &= ~(1ull << pageIdxInNode);
-						}
-
-						{
-							Uint64 pageMask = pagePendingDeletes;
-							while (pageMask != 0ull)
-							{
-								const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
-								pageMask &= ~(1ull << instanceIdxInPage);
-
-								Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
-								callback(handle, page.instances[instanceIdxInPage].Get());
-								page.instances[instanceIdxInPage].Destroy();
-							}
-						}
-
-						const Uint64 prevPageIsOccupied = page.isOccpuedied.fetch_and(~pagePendingDeletes);
-						const Uint64 newPageIsOccupied = prevPageIsOccupied & ~pagePendingDeletes;
-
-						const Bool pageHasAnyOccupied = (newPageIsOccupied != 0ull);
-
-						if (!pageHasAnyOccupied)
-						{
-							node.isAnyOccupied &= ~(1ull << pageIdxInNode);
-
-							if (node.isAnyOccupied == 0ull)
-							{
-								m_rootIsAnyOccupied.fetch_and(~(1ull << nodeIdx));
-							}
-						}
-
-						if (prevPageIsOccupied == ~0ull)
-						{
-							node.isAnyFree |= (1ull << pageIdxInNode);
-							m_rootIsAnyFree.fetch_or(1ull << nodeIdx);
-						}
-
-						page.isPendingDelete.fetch_and(0ull);
-					}
+					m_pages[(nodeIdx * 64u) + pageIdxInNode].isDirty.store(0ull);
 				}
 
-				node.isAnyPendingDelete = 0ull;
+				node.isAnyDirty = 0ull;
 			}
 		}
 	}
@@ -378,35 +454,39 @@ public:
 	template<typename TFunc>
 	void ForEachDirty(TFunc func)
 	{
-		Uint64 rootMask = m_rootIsAnyDirty.exchange(0ull);
-		while (rootMask != 0ull)
+		for (Uint64 rootWordIdx = 0u; rootWordIdx < GetUsedRootWordsNum(); ++rootWordIdx)
 		{
-			const Uint64 nodeIdx = math::Utils::LowestSetBitIdx(rootMask);
-			rootMask &= ~(1ull << nodeIdx);
-
-			HierarchyNode& node = m_hierarchyNodes[nodeIdx];
-
+			Uint64 rootMask = m_rootIsAnyDirty.words[rootWordIdx].load();
+			while (rootMask != 0ull)
 			{
-				lib::LockGuard lock(node.lock);
+				const Uint64 nodeIdxInWord = math::Utils::LowestSetBitIdx(rootMask);
+				rootMask &= ~(1ull << nodeIdxInWord);
 
-				Uint64 nodeMask = node.isAnyDirty;
-				while (nodeMask != 0ull)
+				const Uint64 nodeIdx = (rootWordIdx * 64u) + nodeIdxInWord;
+				HierarchyNode& node = m_hierarchyNodes[nodeIdx];
+
 				{
-					const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
-					nodeMask &= ~(1ull << pageIdxInNode);
+					lib::LockGuard lock(node.lock);
 
-					const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
-					Page& page = m_pages[pageIdx];
-
-					Uint64 pageMask = page.isDirty.exchange(0ull);
-					while (pageMask != 0ull)
+					Uint64 nodeMask = node.isAnyDirty;
+					while (nodeMask != 0ull)
 					{
-						const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
-						pageMask &= ~(1ull << instanceIdxInPage);
+						const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
+						nodeMask &= ~(1ull << pageIdxInNode);
 
-						const Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
+						const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
+						Page& page = m_pages[pageIdx];
 
-						func(handle, page.instances[instanceIdxInPage].Get());
+						Uint64 pageMask = page.isDirty.load() & ~page.isPendingDelete.load();
+						while (pageMask != 0ull)
+						{
+							const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
+							pageMask &= ~(1ull << instanceIdxInPage);
+
+							const Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
+
+							func(handle, page.instances[instanceIdxInPage].Get());
+						}
 					}
 				}
 			}
@@ -462,45 +542,49 @@ public:
 	template<typename TFunc>
 	void ForEach(TFunc func) const
 	{
-		Uint64 rootMask = m_rootIsAnyOccupied.load();
-		while (rootMask != 0ull)
+		for (Uint64 rootWordIdx = 0u; rootWordIdx < GetUsedRootWordsNum(); ++rootWordIdx)
 		{
-			const Uint64 nodeIdx = math::Utils::LowestSetBitIdx(rootMask);
-			rootMask &= ~(1ull << nodeIdx);
-
-			const HierarchyNode& node = m_hierarchyNodes[nodeIdx];
-			Uint64 nodeMask = node.isAnyOccupied;
-
-			while (nodeMask != 0ull)
+			Uint64 rootMask = m_rootIsAnyOccupied.words[rootWordIdx].load();
+			while (rootMask != 0ull)
 			{
-				const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
-				nodeMask &= ~(1ull << pageIdxInNode);
+				const Uint64 nodeIdxInWord = math::Utils::LowestSetBitIdx(rootMask);
+				rootMask &= ~(1ull << nodeIdxInWord);
 
-				const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
-				Page& page = m_pages[pageIdx];
+				const Uint64 nodeIdx = (rootWordIdx * 64u) + nodeIdxInWord;
+				const HierarchyNode& node = m_hierarchyNodes[nodeIdx];
+				Uint64 nodeMask = node.isAnyOccupied;
 
-				Uint64 pageMask = page.isOccpuedied.load() & ~page.isPendingDelete.load();
-				if (pageMask == ~0ull) // Full page fast path
+				while (nodeMask != 0ull)
 				{
-					for (Uint64 instanceIdxInPage = 0; instanceIdxInPage < 64u; ++instanceIdxInPage)
-					{
-						const Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
+					const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
+					nodeMask &= ~(1ull << pageIdxInNode);
 
-						func(handle, page.instances[instanceIdxInPage].Get());
+					const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
+					Page& page = m_pages[pageIdx];
+
+					Uint64 pageMask = page.isOccpuedied.load() & ~page.isPendingDelete.load();
+					if (pageMask == ~0ull) // Full page fast path
+					{
+						for (Uint64 instanceIdxInPage = 0; instanceIdxInPage < 64u; ++instanceIdxInPage)
+						{
+							const Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
+
+							func(handle, page.instances[instanceIdxInPage].Get());
+						}
+
+						pageMask = 0ull;
 					}
-
-					pageMask = 0ull;
-				}
-				else
-				{
-					while (pageMask != 0ull)
+					else
 					{
-						const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
-						pageMask &= ~(1ull << instanceIdxInPage);
+						while (pageMask != 0ull)
+						{
+							const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
+							pageMask &= ~(1ull << instanceIdxInPage);
 
-						const Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
+							const Handle handle{ .idx = static_cast<Uint32>((pageIdx * 64u) + instanceIdxInPage), .generation = page.generation[instanceIdxInPage] };
 
-						func(handle, page.instances[instanceIdxInPage].Get());
+							func(handle, page.instances[instanceIdxInPage].Get());
+						}
 					}
 				}
 			}
@@ -510,63 +594,85 @@ public:
 	// Not thread safe
 	void Clear()
 	{
-		Uint64 rootMask = m_rootIsAnyOccupied.load();
-		while (rootMask != 0ull)
+		for (Uint64 rootWordIdx = 0u; rootWordIdx < GetUsedRootWordsNum(); ++rootWordIdx)
 		{
-			const Uint64 nodeIdx = math::Utils::LowestSetBitIdx(rootMask);
-			rootMask &= ~(1ull << nodeIdx);
-
-			HierarchyNode& node = m_hierarchyNodes[nodeIdx];
-
-			Uint64 nodeMask = node.isAnyOccupied;
-			while (nodeMask != 0ull)
+			Uint64 rootMask = m_rootIsAnyOccupied.words[rootWordIdx].load();
+			while (rootMask != 0ull)
 			{
-				const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
-				nodeMask &= ~(1ull << pageIdxInNode);
+				const Uint64 nodeIdxInWord = math::Utils::LowestSetBitIdx(rootMask);
+				rootMask &= ~(1ull << nodeIdxInWord);
 
-				const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
-				Page& page = m_pages[pageIdx];
+				const Uint64 nodeIdx = (rootWordIdx * 64u) + nodeIdxInWord;
+				HierarchyNode& node = m_hierarchyNodes[nodeIdx];
 
-				Uint64 pageMask = page.isOccpuedied.load();
-				while (pageMask != 0ull)
+				Uint64 nodeMask = node.isAnyOccupied;
+				while (nodeMask != 0ull)
 				{
-					const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
-					pageMask &= ~(1ull << instanceIdxInPage);
+					const Uint64 pageIdxInNode = math::Utils::LowestSetBitIdx(nodeMask);
+					nodeMask &= ~(1ull << pageIdxInNode);
 
-					page.instances[instanceIdxInPage].Destroy();
+					const Uint64 pageIdx = (nodeIdx * 64u) + pageIdxInNode;
+					Page& page = m_pages[pageIdx];
+
+					Uint64 pageMask = page.isOccpuedied.load();
+					while (pageMask != 0ull)
+					{
+						const Uint64 instanceIdxInPage = math::Utils::LowestSetBitIdx(pageMask);
+						pageMask &= ~(1ull << instanceIdxInPage);
+
+						page.instances[instanceIdxInPage].Destroy();
+					}
+					page.isOccpuedied.store(0ull);
+					page.isPendingDelete.store(0ull);
+					page.isDirty.store(0ull);
 				}
-				page.isOccpuedied.store(0ull);
-				page.isPendingDelete.store(0ull);
-			}
 
-			node.isAnyOccupied      = 0ull;
-			node.isAnyFree          = ~0ull;
-			node.isAnyPendingDelete = 0ull;
+				node.isAnyOccupied      = 0ull;
+				node.isAnyFree          = ~0ull;
+				node.isAnyDirty         = 0ull;
+				node.isAnyPendingDelete = 0ull;
+			}
 		}
 
-		m_rootIsAnyOccupied.store(0ull);
-		m_rootIsAnyFree.store(~0ull);
+		for (Uint64 rootWordIdx = 0u; rootWordIdx < GetUsedRootWordsNum(); ++rootWordIdx)
+		{
+			m_rootIsAnyOccupied.words[rootWordIdx].store(0ull);
+			m_rootIsAnyDirty.words[rootWordIdx].store(0ull);
+		}
+
+		MarkAllNodesAsFree();
 
 		m_numOccupied.store(0u);
 	}
 
 private:
 
-	std::atomic<Uint64> m_rootIsAnyOccupied      = 0ull;
-	std::atomic<Uint64> m_rootIsAnyFree          = ~0ull;
-	std::atomic<Uint64> m_rootIsAnyDirty         = 0ull;
-	std::atomic<Uint64> m_rootIsAnyPendingDelete = 0ull;
-
-	struct HierarchyNode
+	static Uint64 ComputeArenaSize(Uint32 elementsNum, Uint32 reservedNumElements)
 	{
-		Uint64 isAnyOccupied      = 0ull;
-		Uint64 isAnyFree          = ~0ull;
-		Uint64 isAnyDirty         = 0ull;
-		Uint64 isAnyPendingDelete = 0ull;
-		lib::Spinlock lock;
-	};
+		const Uint64 nodesSize = (reservedNumElements / s_elementsPerNode) * sizeof(HierarchyNode);
+		const Uint64 pagesSize = math::Utils::DivideCeil<Uint32>(elementsNum, 64u) * sizeof(Page);
+		return math::Utils::AlignUpPow2<Uint64>(nodesSize, alignof(Page)) + pagesSize;
+	}
 
-	lib::StaticArray<HierarchyNode, 64> m_hierarchyNodes;
+	Uint64 GetUsedRootWordsNum() const
+	{
+		return math::Utils::DivideCeil<Uint64>(m_hierarchyNodes.size(), 64u);
+	}
+
+	void MarkAllNodesAsFree()
+	{
+		for (Uint64 nodeIdx = 0u; nodeIdx < m_hierarchyNodes.size(); ++nodeIdx)
+		{
+			m_rootIsAnyFree.Set(nodeIdx);
+		}
+	}
+
+	RootMask m_rootIsAnyOccupied;
+	RootMask m_rootIsAnyFree;
+	RootMask m_rootIsAnyDirty;
+	RootMask m_rootIsAnyPendingDelete;
+
+	lib::Span<HierarchyNode> m_hierarchyNodes;
 
 	lib::ThreadSafeMemoryArena m_pagesArena;
 

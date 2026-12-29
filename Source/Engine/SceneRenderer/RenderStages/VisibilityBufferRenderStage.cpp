@@ -156,7 +156,7 @@ void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGrap
 	ShadingViewContext& shadingContext = viewSpec.GetShadingViewContext();
 
 	const StaticMeshesRenderSystem& staticMeshesSystem = rendererInterface.GetRenderSystemChecked<StaticMeshesRenderSystem>();
-	const GeometryPassDataCollection& cachedGeometryPassData = staticMeshesSystem.GetCachedOpaqueGeometryPassData();
+	const GeometryPassDataCollection& cachedGeometryPassData = staticMeshesSystem.GetGeometryPassData(mat::EDrawList::Opaque);
 	
 	const rg::RGTextureViewHandle depth        = graphBuilder.AcquireExternalTextureView(m_currentDepthTexture);
 	const rg::RGTextureViewHandle hiZ          = graphBuilder.AcquireExternalTextureView(m_currentHiZTexture);
@@ -174,7 +174,7 @@ void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGrap
 		rasterizedDepth = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Rasterized Depth"), rg::TextureDef(resolution, rhi::EFragmentFormat::D32_S_Float));
 	}
 
-	VisPassParams visPassParams{ viewSpec, cachedGeometryPassData };
+	VisPassParams visPassParams{ viewSpec, cachedGeometryPassData, m_geometryFeedback };
 	visPassParams.geometryPassParams.historyHiZ = historyHiZ;
 	visPassParams.geometryPassParams.depth      = rasterizedDepth;
 	visPassParams.geometryPassParams.hiZ        = hiZ;
@@ -224,7 +224,7 @@ void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGrap
 
 	HiZ::CreateHierarchicalZ(graphBuilder, visPassParams.geometryPassParams.depth, visPassParams.geometryPassParams.hiZ->GetTexture());
 
-	VisPassResult geometryPassesResult = m_VisPassRenderer.FinishPipelineExecution(graphBuilder, visPassExecutor);
+	VisPassResult geometryPassesResult = m_VisPassRenderer.FinishPipelineExecution(graphBuilder, visPassParams, visPassExecutor);
 
 	rg::RGTextureViewHandle pomDepth;
 	if (enablePOM)
@@ -261,7 +261,7 @@ void VisibilityBufferRenderStage::ExecuteVisbilityBufferRendering(rg::RenderGrap
 
 		if (const TerrainRenderSystem* terrainRenderSystem = rendererInterface.GetRenderSystem<TerrainRenderSystem>())
 		{
-			const MaterialBatchPermutation terrainMaterial
+			const mat::MaterialBatchPermutation terrainMaterial
 			{
 				.SHADER              = terrainRenderSystem->GetTerrainMaterialShader(),
 				.DOUBLE_SIDED        = true,

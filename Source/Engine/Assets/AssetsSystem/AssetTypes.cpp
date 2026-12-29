@@ -148,21 +148,21 @@ void AssetInstance::Initialize()
 	OnInitialize();
 
 	AddRuntimeFlag(EAssetRuntimeFlags::Initialized);
-	js::JobInstance* initJobInstance = m_initializationJob.load();
-	SPT_CHECK(!!initJobInstance);
-	m_initializationJob.store(nullptr);
-
-	initJobInstance->Release();
+	js::Job initJob;
+	{
+		const lib::LockGuard lock(m_initializationJobLock);
+		SPT_CHECK(m_initializationJob.IsValid());
+		std::swap(initJob, m_initializationJob);
+	}
 }
 
 void AssetInstance::AssignInitializationJob(js::Job job)
 {
 	SPT_CHECK(!IsInitialized());
-	SPT_CHECK(m_initializationJob.load() == nullptr);
+	const lib::LockGuard lock(m_initializationJobLock);
+	SPT_CHECK(!m_initializationJob.IsValid());
 
-	js::JobInstance* jobInstance = job.GetJobInstance().Get();
-	jobInstance->AddRef();
-	m_initializationJob.store(jobInstance);
+	m_initializationJob = std::move(job);
 }
 
 void AssetInstance::Reload()

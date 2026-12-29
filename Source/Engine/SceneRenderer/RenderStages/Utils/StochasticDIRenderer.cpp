@@ -7,9 +7,7 @@
 #include "Pipelines/PSOsLibraryTypes.h"
 #include "Material.h"
 #include "MaterialsSubsystem.h"
-#include "StaticMeshes/RenderMesh.h"
 #include "Utils/ScreenSpaceTracer.h"
-#include "Utils/TransfersUtils.h"
 #include "Utils/SceneRenderingTypes.h"
 #include "Utils/ViewRenderingSpec.h"
 #include "ResourcesManager.h"
@@ -18,76 +16,23 @@
 namespace spt::rsc::stochastic_di
 {
 
-BEGIN_SHADER_STRUCT(EmissiveElement)
-	SHADER_STRUCT_FIELD(RenderEntityGPUPtr,      entityPtr)
-	SHADER_STRUCT_FIELD(SubmeshGPUPtr,           submeshPtr)
-	SHADER_STRUCT_FIELD(mat::MaterialDataHandle, materialDataHandle)
-	SHADER_STRUCT_FIELD(Uint16,                  emissiveMatFeatureID)
-END_SHADER_STRUCT();
-
-
 BEGIN_SHADER_STRUCT(EmissivesSampler)
 	SHADER_STRUCT_FIELD(gfx::TypedBuffer<EmissiveElement>, emissives)
-	SHADER_STRUCT_FIELD(Uint32,                            emissivesNum)
+	SHADER_STRUCT_FIELD(Uint32,                            emissiveSlotsNum)
 	SHADER_STRUCT_FIELD(Uint32,                            emissivesNum2)
 END_SHADER_STRUCT();
 
 
-static EmissivesSampler CreateEmissivesSampler(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& scene)
+static EmissivesSampler CreateEmissivesSampler(rg::RenderGraphBuilder& graphBuilder, const RenderScene& scene)
 {
-	SPT_PROFILER_FUNCTION();
+	const PersistentGPUArray<EmissiveElement>& gpuEmissives = scene.draws.GetGPUEmissives();
 
 	EmissivesSampler sampler;
+	sampler.emissiveSlotsNum = gpuEmissives.GetElementsNum();
 
-	lib::DynamicArenaArray<rdr::HLSLStorage<EmissiveElement>> emissiveElements(rendererInterface.GetSceneRendererFrameArena());
-
-	const auto processMesh = [&](const RetainedDrawHandle handle, const RetainedDraw& draw)
+	if (sampler.emissiveSlotsNum > 0u)
 	{
-		const lib::Span<const SubmeshRenderingDefinition> submeshes = draw.mesh.GetSubmeshes();
-
-		MaterialSlotsChunk* currentSlotsChunk = scene.materials.slots.Get(draw.materialSlots);
-		Uint32 matSlotInChunkIdx = 0u;
-
-		for (Uint32 idx = 0; idx < submeshes.size(); ++idx)
-		{
-			const ecs::EntityHandle material = currentSlotsChunk->slots[matSlotInChunkIdx++];
-			const mat::MaterialProxyComponent& materialProxy = material.get<mat::MaterialProxyComponent>();
-
-			if (materialProxy.params.emissive)
-			{
-				EmissiveElement elem;
-				elem.entityPtr            = GetInstanceGPUDataPtr(draw.instance);
-				elem.submeshPtr           = draw.mesh.GetSubmeshesGPUPtr() + idx;
-				elem.materialDataHandle   = materialProxy.GetMaterialDataHandle();
-				elem.emissiveMatFeatureID = materialProxy.params.features.emissiveDataID;
-
-				emissiveElements.EmplaceBack(elem);
-			}
-
-			if (matSlotInChunkIdx >= currentSlotsChunk->slots.size())
-			{
-				currentSlotsChunk = scene.materials.slots.Get(currentSlotsChunk->next);
-				matSlotInChunkIdx = 0u;
-			}
-		}
-	};
-
-	scene.draws.draws.ForEach(processMesh);
-
-	if (!emissiveElements.empty())
-	{
-		rhi::BufferDefinition bufferDef;
-		bufferDef.size = sizeof(EmissiveElement) * emissiveElements.size();
-		bufferDef.usage = lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst);
-		lib::SharedRef<rdr::Buffer> emissivesBuffer = rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("Stochastic DI Emissives"), bufferDef, rhi::EMemoryUsage::GPUOnly);
-		rdr::UploadDataToBuffer(emissivesBuffer, 0u, reinterpret_cast<const Byte*>(emissiveElements.data()), emissiveElements.size() * sizeof(rdr::HLSLStorage<EmissiveElement>));
-
-		sampler.emissives    = graphBuilder.AcquireExternalBufferView(emissivesBuffer->GetFullView());
-		sampler.emissivesNum = static_cast<Uint32>(emissiveElements.size());
-	}
-	else
-	{
-		sampler.emissivesNum = 0u;
+		sampler.emissives = graphBuilder.AcquireExternalBufferView(gpuEmissives.GetBuffer()->GetFullView());
 	}
 
 	return sampler;
@@ -462,7 +407,7 @@ void Renderer::BeginFrame(ViewRenderingSpec& viewSpec)
 	resourcesUsageInfo.useLinearDepth                  = true;
 }
 
-void Renderer::Render(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const StochasticDIParams& diParams)
+void Renderer::Render(rg::RenderGraphBuilder& graphBuilder, const RenderScene& renderScene, ViewRenderingSpec& viewSpec, const StochasticDIParams& diParams)
 {
 	SPT_RG_DIAGNOSTICS_SCOPE(graphBuilder, "Stochastic DI");
 
@@ -501,7 +446,7 @@ void Renderer::Render(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterfa
 
 	const SSTracerData ssTracer = CreateScreenSpaceTracerData(viewContext.linearDepth, settings.ssrtSteps);
 
-	const EmissivesSampler emissivesSampler = CreateEmissivesSampler(graphBuilder, rendererInterface, renderScene);
+	const EmissivesSampler emissivesSampler = CreateEmissivesSampler(graphBuilder, renderScene);
 
 	const math::Vector2u presampledTilesRes = math::Utils::DivideCeil(reservoirsGridRes, math::Vector2u(presamplingTileSize, presamplingTileSize));
 

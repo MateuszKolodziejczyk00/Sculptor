@@ -21,7 +21,7 @@ public:
 
 	// Begin GeometryRenderingPipeline overrides
 	virtual gp::RenderPassDefinition CreateRenderPassDefinition(rg::RenderGraphBuilder& graphBuilder, const gp::GeometryPassParams& geometryPassParams, gp::EGeometryPass pass) const override;
-	virtual rdr::PipelineStateID     CreatePipelineForBatch(const gp::GeometryPassParams& geometryPassParams, const GeometryBatch& batch, gp::EGeometryPass pass) const override;
+	virtual rdr::PipelineStateID     CreatePipelineForBatch(const gp::GeometryPassParams& geometryPassParams, const mat::GeometryBatchPermutation& batch, gp::EGeometryPass pass) const override;
 	// End GeometryRenderingPipeline overrides
 };
 
@@ -44,7 +44,7 @@ gp::RenderPassDefinition DepthOnlyRenderingPipeline::CreateRenderPassDefinition(
 	return passDef;
 }
 
-rdr::PipelineStateID DepthOnlyRenderingPipeline::CreatePipelineForBatch(const gp::GeometryPassParams& geometryPassParams, const GeometryBatch& batch, gp::EGeometryPass pass) const
+rdr::PipelineStateID DepthOnlyRenderingPipeline::CreatePipelineForBatch(const gp::GeometryPassParams& geometryPassParams, const mat::GeometryBatchPermutation& batch, gp::EGeometryPass pass) const
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -53,7 +53,7 @@ rdr::PipelineStateID DepthOnlyRenderingPipeline::CreatePipelineForBatch(const gp
 		.primitiveTopology = rhi::EPrimitiveTopology::TriangleList,
 		.rasterizationDefinition =
 		{
-			.cullMode = batch.permutation.DOUBLE_SIDED ? rhi::ECullMode::None : rhi::ECullMode::Back,
+			.cullMode = batch.DOUBLE_SIDED ? rhi::ECullMode::None : rhi::ECullMode::Back,
 		},
 		.renderTargetsDefinition =
 		{
@@ -66,7 +66,7 @@ rdr::PipelineStateID DepthOnlyRenderingPipeline::CreatePipelineForBatch(const gp
 	};
 
 	gp::GeometryPipelinePermutation permutation;
-	permutation.BATCH                    = batch.permutation;
+	permutation.BATCH                    = batch;
 	permutation.GEOMETRY_PASS_IDX        = static_cast<Int32>(pass);
 	permutation.GEOMETRY_PIPELINE_SHADER = "\"GeometryRendering/GeometryDepthOnly.hlsli\"";
 

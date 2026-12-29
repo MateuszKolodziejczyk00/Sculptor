@@ -6,6 +6,8 @@ function EngineCore:SetupConfiguration(configuration, platform)
     self:AddPublicDependency("JobSystem")
     self:AddPublicDependency("AssetsSystem")
 
+    self:AddPrivateDependency("RTTI")
+
     if EngineLibrary == ETargetType.SharedLibrary then
         self:AddPublicDefine("SPT_BUILD_LIBS_AS_DLL=1");
     else

@@ -115,6 +115,13 @@ void VulkanRHI::Initialize(const rhi::RHIInitializationInfo& initInfo)
 
 #endif // SPT_RHI_DEBUG
 
+#if SPT_ENABLE_NSIGHT_AFTERMATH
+	if (GetSettings().AreGPUCrashDumpsEnabled())
+	{
+		uniqueExtensions.emplace(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+	}
+#endif // SPT_ENABLE_NSIGHT_AFTERMATH
+
 	lib::DynamicArray<const char*> enabledExtensions;
 	enabledExtensions.reserve(uniqueExtensions.size());
 	std::transform(uniqueExtensions.begin(), uniqueExtensions.end(),
@@ -205,6 +212,7 @@ void VulkanRHI::Initialize(const rhi::RHIInitializationInfo& initInfo)
 	if (GetSettings().AreGPUCrashDumpsEnabled())
 	{
 		GPUCrashTracker::EnableGPUCrashDumps();
+		GPUCrashTracker::EnableAddressBindingTracking();
 	}
 #endif // SPT_ENABLE_GPU_CRASH_DUMPS
 
@@ -240,6 +248,13 @@ void VulkanRHI::Uninitialize()
 	{
 		priv::g_data->device.Destroy(GetAllocationCallbacks());
 	}
+
+#if SPT_ENABLE_GPU_CRASH_DUMPS
+	if (GetSettings().AreGPUCrashDumpsEnabled())
+	{
+		GPUCrashTracker::DisableAddressBindingTracking();
+	}
+#endif // SPT_ENABLE_GPU_CRASH_DUMPS
 
 	if (priv::g_data->debugMessenger)
 	{

@@ -329,7 +329,8 @@ namespace tonemapping
 {
 
 BEGIN_SHADER_STRUCT(TonemappingPermutation)
-	SHADER_STRUCT_FIELD(Int32, TONEMAPPER)
+	SHADER_STRUCT_FIELD(Int32,        TONEMAPPER)
+	SHADER_STRUCT_FIELD_DEFAULT(Bool, SHADER_DEBUG_OVERLAY, SPT_SHADERS_DEBUG_FEATURES)
 END_SHADER_STRUCT();
 
 
@@ -373,6 +374,7 @@ BEGIN_SHADER_STRUCT(TonemappingPassConstants)
 	SHADER_STRUCT_FIELD(math::Vector3f,                       aces2LUTPixelSize)
 	SHADER_STRUCT_FIELD(gfx::UAVTexture2DRef<math::Vector4f>, rwLDRTexture)
 	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>,    debugGeometry)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<math::Vector4f>,    debugOverlay)
 END_SHADER_STRUCT();
 
 
@@ -486,19 +488,12 @@ void HDRResolveRenderStage::OnRender(rg::RenderGraphBuilder& graphBuilder, Scene
 
 	const rg::RGTextureViewHandle debugColorTexture = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Debug Color Texture"), rg::TextureDef(renderingRes, rhi::EFragmentFormat::RGBA8_UN_Float));
 	const rg::RGTextureViewHandle debugDepthTexture = graphBuilder.CreateTextureView(RG_DEBUG_NAME("Debug Depth Texture"), rg::TextureDef(renderingRes, rhi::EFragmentFormat::D32_S_Float));
+
+	graphBuilder.ClearTexture(RG_DEBUG_NAME("Clear Debug Color Texture"), debugColorTexture, rhi::ClearColor(0.f, 0.f, 0.f, 0.f));
+
 	if (stageContext.rendererSettings.dynamicDebugRenderer || stageContext.rendererSettings.persistentDebugRenderer)
 	{
 		graphBuilder.CopyFullTexture(RG_DEBUG_NAME("Copy Depth To Debug Depth"), viewContext.depth, debugDepthTexture);
-
-		if(stageContext.rendererSettings.debugUAVTexture)
-		{
-			const rg::RGTextureViewHandle debugUAVTexture = graphBuilder.AcquireExternalTextureView(stageContext.rendererSettings.debugUAVTexture);
-			graphBuilder.CopyTexture(RG_DEBUG_NAME("Clear Debug Color Texture"), debugUAVTexture, math::Vector3i::Zero(), debugColorTexture, math::Vector3i::Zero(), debugColorTexture->GetResolution());
-		}
-		else
-		{
-			graphBuilder.ClearTexture(RG_DEBUG_NAME("Clear Debug Color Texture"), debugColorTexture, rhi::ClearColor(0.f, 0.f, 0.f, 0.f));
-		}
 
 		gfx::DebugRenderingSettings debugSettings;
 		debugSettings.outColor             = debugColorTexture;
@@ -537,6 +532,7 @@ void HDRResolveRenderStage::OnRender(rg::RenderGraphBuilder& graphBuilder, Scene
 	tonemappingSettings.colorGradingLUTPixelSize = m_colorGradingLUT->GetResolution().cast<Real32>().cwiseInverse();
 	tonemappingSettings.rwLDRTexture             = tonemappedTexture;
 	tonemappingSettings.debugGeometry            = debugColorTexture;
+	tonemappingSettings.debugOverlay             = stageContext.rendererSettings.debugOverlayTexture;
 
 	if (localExposureOutputs)
 	{

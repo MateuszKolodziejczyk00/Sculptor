@@ -14,14 +14,6 @@ class Buffer;
 namespace spt::rsc
 {
 
-enum class ETLASGeometryMask : Uint32
-{
-	None        = 0u,
-	Opaque      = BIT(0u),
-	Transparent = BIT(1u)
-};
-
-
 class RayTracingRenderSystem : public SceneRenderSystem
 {
 protected:
@@ -35,6 +27,7 @@ public:
 	explicit RayTracingRenderSystem(lib::MemoryArena& arena, RenderScene& owningScene);
 
 	// Begin RenderSceneSubsystem overrides
+	void Update(const SceneUpdateContext& context);
 	void UpdateGPUSceneData(const SceneUpdateContext& context, RenderSceneConstants& sceneData);
 	void RenderPerFrame(rg::RenderGraphBuilder& graphBuilder, const SceneRendererInterface& rendererInterface, const RenderScene& renderScene, const lib::DynamicPushArray<ViewRenderingSpec*>& viewSpecs, const SceneRendererSettings& settings);
 	// End RenderSceneSubsystem overrides
@@ -45,12 +38,16 @@ private:
 
 	void OnBuildTLAS(rg::RenderGraphBuilder& graphBuilder, SceneRendererInterface& rendererInterface, const RenderScene& scene, ViewRenderingSpec& viewSpec, const RenderViewEntryContext& context);
 
+	rg::RGBufferViewHandle AcquireTLASBuildInstancesBuffer(rg::RenderGraphBuilder& graphBuilder);
+
 	lib::SharedPtr<rdr::TopLevelAS> m_tlas;
+	Uint32                          m_tlasCapacity = 0u;
 
 	lib::SharedPtr<rdr::Buffer> m_rtInstancesDataBuffer;
-	lib::SharedPtr<rdr::Buffer> m_rtInstancesDataStagingBuffer[2];
 
-	lib::StaticArray<lib::SharedPtr<rdr::Buffer>, 2u> m_instancesDefsBuffers;
+	lib::SharedPtr<rdr::Buffer> m_tlasBuildInstancesBuffer;
+	lib::SharedPtr<rdr::Buffer> m_prevTLASInstancesNumBuffer;
+	Uint32                      m_prevMaxTLASInstancesNum = 0u;
 };
 
 } // spt::rsc

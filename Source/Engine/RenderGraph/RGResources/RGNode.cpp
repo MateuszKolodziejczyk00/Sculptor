@@ -203,11 +203,16 @@ void RGNode::AcquireResources(const RGExecutionContext& context)
 
 void RGNode::PreExecuteBarrier(rdr::CommandRecorder& recorder)
 {
+	// Textures are placed in memory that previous work could still be using, so layout transition has to wait for all previous work
+	// It also has to finish before any first access of the texture, including render target and ray tracing accesses
+	constexpr rhi::BarrierTextureTransitionDefinition aliasedMemory   = rhi::BarrierTextureTransitionDefinition(lib::Flags(rhi::EAccessType::Read, rhi::EAccessType::Write), rhi::ETextureLayout::Undefined, rhi::EPipelineStage::ALL_COMMANDS);
+	constexpr rhi::BarrierTextureTransitionDefinition acquiredTexture = rhi::BarrierTextureTransitionDefinition(lib::Flags(rhi::EAccessType::Read, rhi::EAccessType::Write), rhi::ETextureLayout::General, rhi::EPipelineStage::ALL_COMMANDS);
+
 	for (RGTextureHandle textureToAcquire : m_texturesToAcquire)
 	{
 		const lib::SharedPtr<rdr::Texture>& textureInstance = textureToAcquire->GetResource();
 		const SizeType depIdx = m_preExecuteDependency.AddTextureDependency(textureInstance->GetRHI(), rhi::TextureSubresourceRange{});
-		m_preExecuteDependency.SetLayoutTransition(depIdx, rhi::TextureTransition::Undefined, rhi::TextureTransition::Generic);
+		m_preExecuteDependency.SetLayoutTransition(depIdx, aliasedMemory, acquiredTexture);
 	}
 
 	recorder.ExecuteBarrier(m_preExecuteDependency);

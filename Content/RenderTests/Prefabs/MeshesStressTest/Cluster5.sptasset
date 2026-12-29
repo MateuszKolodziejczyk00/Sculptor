@@ -1,0 +1,812 @@
+{
+    "Blackboard": {
+        "BlackboardContent": [
+            "spt::as::PrefabDefinition"
+        ],
+        "spt::as::PrefabDefinition": {
+            "Entities": [
+                {
+                    "Entity": {
+                        "Name": "Mesh0",
+                        "Location": [
+                            -1.8,
+                            -1.8,
+                            0.4
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            219.27
+                        ],
+                        "scale": [
+                            0.7999,
+                            0.7999,
+                            0.7999
+                        ],
+                        "Mesh": "../../Meshes/StressTest/LowCylinder.sptasset",
+                        "Materials": [
+                            "../../Materials/Blue.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh1",
+                        "Location": [
+                            -1.8,
+                            -1.8,
+                            0.926
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            96.95
+                        ],
+                        "scale": [
+                            0.8407,
+                            0.8407,
+                            0.8407
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Torus.sptasset",
+                        "Materials": [
+                            "../../Materials/TexBaseColor.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh2",
+                        "Location": [
+                            -1.8,
+                            -1.8,
+                            1.4218
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            201.16
+                        ],
+                        "scale": [
+                            0.7393,
+                            0.7393,
+                            0.7393
+                        ],
+                        "Mesh": "../../Meshes/Sphere.sptasset",
+                        "Materials": [
+                            "../../Materials/SingleSidedGrey.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh3",
+                        "Location": [
+                            0.6,
+                            1.8,
+                            0.3919
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            141.72
+                        ],
+                        "scale": [
+                            0.7838,
+                            0.7838,
+                            0.7838
+                        ],
+                        "Mesh": "../../Meshes/StressTest/RoundedBox.sptasset",
+                        "Materials": [
+                            "../../Materials/HolesOrange.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh4",
+                        "Location": [
+                            0.6,
+                            1.8,
+                            1.132
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            224.22
+                        ],
+                        "scale": [
+                            0.6964,
+                            0.6964,
+                            0.6964
+                        ],
+                        "Mesh": "../../Meshes/StressTest/RoundedBox.sptasset",
+                        "Materials": [
+                            "../../Materials/ClearCoatGold.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh5",
+                        "Location": [
+                            0.6,
+                            1.8,
+                            1.9105
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            3.29
+                        ],
+                        "scale": [
+                            0.8606,
+                            0.8606,
+                            0.8606
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Vase.sptasset",
+                        "Materials": [
+                            "../../Materials/DielectricWhite4.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh6",
+                        "Location": [
+                            -0.6,
+                            -1.8,
+                            0.1377
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            60.48
+                        ],
+                        "scale": [
+                            0.9178,
+                            0.9178,
+                            0.9178
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Torus.sptasset",
+                        "Materials": [
+                            "../../Materials/Iron3.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh7",
+                        "Location": [
+                            -0.6,
+                            -1.8,
+                            0.5344
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            221.4
+                        ],
+                        "scale": [
+                            0.518,
+                            0.518,
+                            0.518
+                        ],
+                        "Mesh": "../../Meshes/Cube.sptasset",
+                        "Materials": [
+                            "../../Materials/TexNormal.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh8",
+                        "Location": [
+                            -0.6,
+                            -1.8,
+                            1.0619
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            177.88
+                        ],
+                        "scale": [
+                            0.6191,
+                            0.6191,
+                            0.6191
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Rock.sptasset",
+                        "Materials": [
+                            "../../Materials/TexNormal.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh9",
+                        "Location": [
+                            1.8,
+                            1.8,
+                            0.4042
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            240.93
+                        ],
+                        "scale": [
+                            0.8084,
+                            0.8084,
+                            0.8084
+                        ],
+                        "Mesh": "../../Meshes/StressTest/LowCylinder.sptasset",
+                        "Materials": [
+                            "../../Materials/Iron1.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh10",
+                        "Location": [
+                            1.8,
+                            1.8,
+                            1.1397
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            20.73
+                        ],
+                        "scale": [
+                            0.6624,
+                            0.6624,
+                            0.6624
+                        ],
+                        "Mesh": "../../Meshes/StressTest/LowCylinder.sptasset",
+                        "Materials": [
+                            "../../Materials/GoldRough.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh11",
+                        "Location": [
+                            1.8,
+                            1.8,
+                            1.7304
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            190.25
+                        ],
+                        "scale": [
+                            0.5983,
+                            0.5983,
+                            0.5983
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Rock.sptasset",
+                        "Materials": [
+                            "../../Materials/GoldRough.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh12",
+                        "Location": [
+                            -0.6,
+                            -0.6,
+                            0.438
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            74.88
+                        ],
+                        "scale": [
+                            0.8761,
+                            0.8761,
+                            0.8761
+                        ],
+                        "Mesh": "../../Meshes/StressTest/RoundedBox.sptasset",
+                        "Materials": [
+                            "../../Materials/TexNormal.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh13",
+                        "Location": [
+                            -0.6,
+                            -0.6,
+                            1.4195
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            119.58
+                        ],
+                        "scale": [
+                            1.0868,
+                            1.0868,
+                            1.0868
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Vase.sptasset",
+                        "Materials": [
+                            "../../Materials/ClearCoatGold.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh14",
+                        "Location": [
+                            -0.6,
+                            1.8,
+                            0.3285
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            319.52
+                        ],
+                        "scale": [
+                            0.6569,
+                            0.6569,
+                            0.6569
+                        ],
+                        "Mesh": "../../Meshes/Cube.sptasset",
+                        "Materials": [
+                            "../../Materials/SingleSidedGrey.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh15",
+                        "Location": [
+                            -0.6,
+                            1.8,
+                            1.0633
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            137.02
+                        ],
+                        "scale": [
+                            0.8127,
+                            0.8127,
+                            0.8127
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Vase.sptasset",
+                        "Materials": [
+                            "../../Materials/TexRoughness.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh16",
+                        "Location": [
+                            0.6,
+                            0.6,
+                            0.4075
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            93.26
+                        ],
+                        "scale": [
+                            0.815,
+                            0.815,
+                            0.815
+                        ],
+                        "Mesh": "../../Meshes/Cube.sptasset",
+                        "Materials": [
+                            "../../Materials/TexBaseColor.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh17",
+                        "Location": [
+                            0.6,
+                            0.6,
+                            1.2184
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            248.89
+                        ],
+                        "scale": [
+                            0.8069,
+                            0.8069,
+                            0.8069
+                        ],
+                        "Mesh": "../../Meshes/StressTest/CrossedCards.sptasset",
+                        "Materials": [
+                            "../../Materials/HolesOrange.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh18",
+                        "Location": [
+                            0.6,
+                            -0.6,
+                            0.3576
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            291.91
+                        ],
+                        "scale": [
+                            0.7152,
+                            0.7152,
+                            0.7152
+                        ],
+                        "Mesh": "../../Meshes/StressTest/RoundedBox.sptasset",
+                        "Materials": [
+                            "../../Materials/Blue.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh19",
+                        "Location": [
+                            0.6,
+                            -0.6,
+                            1.0539
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            155.59
+                        ],
+                        "scale": [
+                            0.781,
+                            0.781,
+                            0.781
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Rock.sptasset",
+                        "Materials": [
+                            "../../Materials/SingleSidedTeal.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh20",
+                        "Location": [
+                            -1.8,
+                            -0.6,
+                            0.3577
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            252.94
+                        ],
+                        "scale": [
+                            0.7154,
+                            0.7154,
+                            0.7154
+                        ],
+                        "Mesh": "../../Meshes/Cube.sptasset",
+                        "Materials": [
+                            "../../Materials/ClearCoatHalf.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh21",
+                        "Location": [
+                            -1.8,
+                            -0.6,
+                            1.0762
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            293.74
+                        ],
+                        "scale": [
+                            0.7217,
+                            0.7217,
+                            0.7217
+                        ],
+                        "Mesh": "../../Meshes/StressTest/CrossedCards.sptasset",
+                        "Materials": [
+                            "../../Materials/HolesBlue.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh22",
+                        "Location": [
+                            -1.8,
+                            0.6,
+                            0.3888
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            223.16
+                        ],
+                        "scale": [
+                            0.7775,
+                            0.7775,
+                            0.7775
+                        ],
+                        "Mesh": "../../Meshes/StressTest/LowCylinder.sptasset",
+                        "Materials": [
+                            "../../Materials/TexBaseColor.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh23",
+                        "Location": [
+                            -1.8,
+                            0.6,
+                            1.0963
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            234.7
+                        ],
+                        "scale": [
+                            0.6376,
+                            0.6376,
+                            0.6376
+                        ],
+                        "Mesh": "../../Meshes/StressTest/CrossedCards.sptasset",
+                        "Materials": [
+                            "../../Materials/Holes.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh24",
+                        "Location": [
+                            -0.6,
+                            0.6,
+                            0.4871
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            254.43
+                        ],
+                        "scale": [
+                            0.9742,
+                            0.9742,
+                            0.9742
+                        ],
+                        "Mesh": "../../Meshes/StressTest/LowCylinder.sptasset",
+                        "Materials": [
+                            "../../Materials/ClearCoatGold.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh25",
+                        "Location": [
+                            -0.6,
+                            0.6,
+                            1.4085
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            260.51
+                        ],
+                        "scale": [
+                            0.8686,
+                            0.8686,
+                            0.8686
+                        ],
+                        "Mesh": "../../Meshes/StressTest/CrossedCards.sptasset",
+                        "Materials": [
+                            "../../Materials/HolesBlue.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh26",
+                        "Location": [
+                            -1.8,
+                            1.8,
+                            0.3994
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            156.71
+                        ],
+                        "scale": [
+                            0.7987,
+                            0.7987,
+                            0.7987
+                        ],
+                        "Mesh": "../../Meshes/StressTest/LowCylinder.sptasset",
+                        "Materials": [
+                            "../../Materials/SingleSidedGrey.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh27",
+                        "Location": [
+                            -1.8,
+                            1.8,
+                            1.2121
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            71.1
+                        ],
+                        "scale": [
+                            0.8268,
+                            0.8268,
+                            0.8268
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Vase.sptasset",
+                        "Materials": [
+                            "../../Materials/Iron1.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh28",
+                        "Location": [
+                            0.6,
+                            -1.8,
+                            0.3654
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            283.1
+                        ],
+                        "scale": [
+                            0.7308,
+                            0.7308,
+                            0.7308
+                        ],
+                        "Mesh": "../../Meshes/Cube.sptasset",
+                        "Materials": [
+                            "../../Materials/Iron1.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh29",
+                        "Location": [
+                            0.6,
+                            -1.8,
+                            1.0734
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            355.88
+                        ],
+                        "scale": [
+                            0.6853,
+                            0.6853,
+                            0.6853
+                        ],
+                        "Mesh": "../../Meshes/Cube.sptasset",
+                        "Materials": [
+                            "../../Materials/ClearCoatGold.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh30",
+                        "Location": [
+                            1.8,
+                            0.6,
+                            0.3893
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            142.23
+                        ],
+                        "scale": [
+                            0.7786,
+                            0.7786,
+                            0.7786
+                        ],
+                        "Mesh": "../../Meshes/StressTest/LowCylinder.sptasset",
+                        "Materials": [
+                            "../../Materials/Green.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                },
+                {
+                    "Entity": {
+                        "Name": "Mesh31",
+                        "Location": [
+                            1.8,
+                            0.6,
+                            0.9049
+                        ],
+                        "Rotation": [
+                            0.0,
+                            0.0,
+                            216.62
+                        ],
+                        "scale": [
+                            0.8418,
+                            0.8418,
+                            0.8418
+                        ],
+                        "Mesh": "../../Meshes/StressTest/Torus.sptasset",
+                        "Materials": [
+                            "../../Materials/SingleSidedGrey.sptasset"
+                        ]
+                    },
+                    "EntityType": "spt::gf::PrefabMeshEntityDefinition"
+                }
+            ]
+        }
+    },
+    "Type": "spt::as::PrefabAsset"
+}

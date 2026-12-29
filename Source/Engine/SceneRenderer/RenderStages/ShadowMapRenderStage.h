@@ -4,6 +4,7 @@
 #include "RenderStage.h"
 #include "RHICore/RHITextureTypes.h"
 #include "RGResources/RGResourceHandles.h"
+#include "Utils/Geometry/GeometryPipeline.h"
 
 
 namespace spt::rsc
@@ -32,6 +33,8 @@ private:
 
 	lib::SharedPtr<rdr::TextureView> m_currentHiZ;
 	lib::SharedPtr<rdr::TextureView> m_historyHiZ;
+
+	lib::SharedRef<gp::ViewFeedback> m_geometryFeedback = lib::MakeShared<gp::ViewFeedback>();
 };
 
 } // spt::rsc

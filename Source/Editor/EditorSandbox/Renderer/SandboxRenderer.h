@@ -85,7 +85,9 @@ public:
 	Bool resetAccumulation = false;
 
 	Bool oneFrameDebugMousePosition = false;
+	Bool keepDebugPixel = false;
 	Bool resetPersistentDebugs = false;
+	Bool resetShaderDebugUI = false;
 
 	Bool wantsCaptureNextFrame = false;
 	Bool captureTextures = true;
@@ -128,6 +130,8 @@ private:
 	math::Vector2f m_cameraDeltaRotation[2];
 
 	Bool m_shaderDebugMousePressedLastFrame = false;
+	Bool m_shaderDebugUILeftMousePressedLastFrame = false;
+	math::Vector2f m_shaderDebugMouseUV = math::Vector2f::Constant(-2.f);
 	Int32 m_cameraConfigSlotToSave = -1;
 
 	lib::MemoryArena m_memoryArena;

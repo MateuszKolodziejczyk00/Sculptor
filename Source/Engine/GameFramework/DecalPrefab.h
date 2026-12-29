@@ -19,7 +19,7 @@ struct PrefabDecalEntityDefinition : public GamePrefabEntityDefinition
 	virtual lib::RuntimeTypeInfo    GetType() const override { return lib::TypeInfo<PrefabDecalEntityDefinition>(); }
 	virtual lib::DynamicArray<Byte> Compile(as::PrefabCompiler& compiler) const override;
 
-	static void Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData);
+	static void Spawn(const EntitySpawnParams& params);
 
 	virtual void Serialize(srl::Serializer& serializer) override
 	{
@@ -52,8 +52,6 @@ struct DecalEntity
 	{
 		rsc::DecalHandle decal;
 	} render;
-
-	DecalEntityHandle next;
 };
 
 
@@ -61,10 +59,12 @@ struct WorldDecals
 {
 	WorldDecals()
 		: entities("World_DecalEntitiesPool")
+		, ranges("World_DecalEntityRangesPool")
 	{
 	}
 
 	lib::PagedGenerationalPool<DecalEntity> entities;
+	EntityRanges<DecalEntityHandle> ranges;
 };
 
 } // spt::gf

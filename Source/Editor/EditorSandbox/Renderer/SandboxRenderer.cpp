@@ -356,17 +356,36 @@ void SandboxRenderer::ProcessView(engn::FrameContext& frame, lib::SharedRef<rdr:
 
 		const Bool enableMouseDebugging = oneFrameDebugMousePosition ? (shaderDebugMousePressed && !m_shaderDebugMousePressedLastFrame) : shaderDebugMousePressed;
 
+		if (enableMouseDebugging)
+		{
+			m_shaderDebugMouseUV = rendererSettings.editorRendering.mouseUV;
+		}
+		else if (oneFrameDebugMousePosition || !keepDebugPixel)
+		{
+			m_shaderDebugMouseUV = math::Vector2f::Constant(-2.f);
+		}
+
+		const Bool uiLeftMousePressed  = m_isViewportFocused && inp::InputManager::Get().IsKeyPressed(inp::EKey::LeftMouseButton);
+		const Bool uiRightMousePressed = m_isViewportFocused && inp::InputManager::Get().IsKeyPressed(inp::EKey::RightMouseButton);
+		const Bool uiLeftMouseJustPressed = uiLeftMousePressed && !m_shaderDebugUILeftMousePressedLastFrame;
+
 		gfx::dbg::ShaderDebugParameters shaderDebugParameters;
-		shaderDebugParameters.mouseUV = enableMouseDebugging
-			? math::Vector2f((m_mousePositionOnViewport.cast<Real32>() + math::Vector2f::Constant(0.5f)).cwiseQuotient(output->GetResolution2D().cast<Real32>()))
-			: math::Vector2f::Constant(-2.f);
+		shaderDebugParameters.mouseUV = m_shaderDebugMouseUV;
 		shaderDebugParameters.viewportSize = output->GetResolution2D();
 		shaderDebugParameters.resetPersistentDebugGeometry = resetPersistentDebugs;
+		shaderDebugParameters.uiMouseButtons = math::Vector3u(uiLeftMousePressed, uiRightMousePressed, uiLeftMouseJustPressed);
+		shaderDebugParameters.resetUIState = resetShaderDebugUI;
+		if (m_isViewportFocused)
+		{
+			shaderDebugParameters.uiMousePixel = m_mousePositionOnViewport;
+		}
 		const gfx::dbg::ShaderDebugScope shaderDebugCommandsCollectingScope(graphBuilder, shaderDebugParameters);
 		resetPersistentDebugs = false;
+		resetShaderDebugUI = false;
 		m_shaderDebugMousePressedLastFrame = shaderDebugMousePressed;
+		m_shaderDebugUILeftMousePressedLastFrame = uiLeftMousePressed;
 
-		rendererSettings.debugUAVTexture         = shaderDebugCommandsCollectingScope.GetDebugOutputTexture();
+		rendererSettings.debugOverlayTexture     = shaderDebugCommandsCollectingScope.GetDebugOverlayTexture();
 		rendererSettings.dynamicDebugRenderer    = &shaderDebugCommandsCollectingScope.GetDynamicDebugRenderer();
 		rendererSettings.persistentDebugRenderer = &shaderDebugCommandsCollectingScope.GetPersistentDebugRenderer();
 #endif // SPT_SHADERS_DEBUG_FEATURES

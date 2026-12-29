@@ -380,6 +380,10 @@ struct DecalsSettings
 struct RayTracingSettings
 {
 	Bool visualizeInstances = false;
+
+	// Angular diameter of the bounding sphere seen from the main view, in degrees. 0 disables culling
+	[min=0, max=5]
+	Real32 instancesMinAngularSize = 0.2f;
 };
 
 

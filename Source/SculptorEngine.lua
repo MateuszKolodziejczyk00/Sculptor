@@ -6,6 +6,7 @@ IncludeProject("Math")
 IncludeProject("ProfilerCore")
 IncludeProject("Platform")
 IncludeProject("SculptorLib")
+IncludeProject("SculptorLibTests")
 IncludeProject("Tokenizer")
 
 SetProjectsSubgroupName("Serialization")
@@ -25,9 +26,9 @@ IncludeProjectFromDirectory("Assets/DDC", "DDC")
 IncludeProjectFromDirectory("Assets/AssetsSystem", "AssetsSystem")
 
 SetProjectsSubgroupName("Engine")
+IncludeProject("RTTI")
 IncludeProject("EngineCore")
 IncludeProject("Input")
-IncludeProject("RTTI")
 
 SetProjectsSubgroupName("Core/ECS")
 IncludeProject("SculptorECS")

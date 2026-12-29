@@ -1,0 +1,65 @@
+{
+	"Type": "Scene",
+	"Tags": ["Validation", "Fog"],
+	"Scene": "RenderTests/Scenes/FogVolumes.sptasset",
+	"Camera": {
+		"Location": [
+			2.0,
+			-2.0,
+			3.5
+		],
+		"Rotation": [
+			-0.3666,
+			-0.4262,
+			2.39312
+		],
+		"FOV": 80.0,
+		"Near": 0.05
+	},
+	"Sun": {
+		"Illuminance": 132000.0,
+		"Direction": [
+			1.0,
+			0.25,
+			-0.5
+		]
+	},
+	"ViewSettings": {
+		"exposure": {
+			"enableAutoExposure": false,
+			"manualEV100": 13.0
+		},
+		"localTonemap": {
+			"enableLocalExposure": false
+		},
+		"tonemap": {
+			"enableColorDithering": false
+		},
+		"bloom": {
+			"enable": false
+		},
+		"lensFlares": {
+			"enable": false
+		},
+		"dof": {
+			"enable": false
+		},
+		"volumetricFog": {
+			"enableDirLightsInScattering": true
+		},
+		"sunShadows": {
+			"enable": false
+		},
+		"reflections": {
+			"enable": false
+		},
+		"shading": {
+			"enablePOM": false,
+			"enableStochasticLighting": false,
+			"enableColoredAO": false
+		},
+		"upscaler": {
+			"method": 0
+		}
+	}
+}

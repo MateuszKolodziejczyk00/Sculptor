@@ -20,6 +20,7 @@ struct StaticMeshGeometryData
 	rhi::RHIVirtualAllocation submeshesSuballocation;
 	rhi::RHIVirtualAllocation meshletsSuballocation;
 	rhi::RHIVirtualAllocation geometrySuballocation;
+	rhi::RHIVirtualAllocation meshSuballocation;
 };
 
 
@@ -27,7 +28,6 @@ struct SubmeshRenderingDefinition
 {
 	Uint32 trianglesNum = 0u;
 	Uint32 verticesNum  = 0u;
-	Uint32 meshletsNum  = 0u;
 
 	rhi::DeviceAddress locationsAddress = 0u;
 	rhi::DeviceAddress indicesAddress   = 0u;
@@ -77,10 +77,21 @@ using SubmeshGPUPtr   = gfx::GPUNamedElemPtr<SubmeshesArray, SubmeshGPUData>;
 using SubmeshsGPUSpan = gfx::GPUNamedElemsSpan<SubmeshesArray, SubmeshGPUData>;
 
 
+BEGIN_SHADER_STRUCT(MeshGPUData)
+	SHADER_STRUCT_FIELD(SubmeshsGPUSpan, submeshes)
+	SHADER_STRUCT_FIELD(math::Vector3f,  boundingSphereCenter)
+	SHADER_STRUCT_FIELD(Real32,          boundingSphereRadius)
+END_SHADER_STRUCT();
+
+
+CREATE_NAMED_BUFFER(MeshesArray, MeshGPUData);
+using MeshGPUPtr = gfx::GPUNamedElemPtr<MeshesArray, MeshGPUData>;
+
 
 BEGIN_SHADER_STRUCT(StaticMeshGeometryBuffers)
 	SHADER_STRUCT_FIELD(SubmeshesArray, submeshesArray)
 	SHADER_STRUCT_FIELD(MeshletsArray,  meshletsArray)
+	SHADER_STRUCT_FIELD(MeshesArray,    meshesArray)
 END_SHADER_STRUCT();
 
 
@@ -92,7 +103,7 @@ public:
 
 	StaticMeshUnifiedData();
 
-	StaticMeshGeometryData BuildStaticMeshData(lib::DynamicArray<SubmeshGPUData>& submeshes, lib::DynamicArray<MeshletGPUData>& meshlets, rhi::RHIVirtualAllocation geometryDataSuballocation);
+	StaticMeshGeometryData BuildStaticMeshData(lib::DynamicArray<SubmeshGPUData>& submeshes, lib::DynamicArray<MeshletGPUData>& meshlets, const math::Vector3f& boundingSphereCenter, Real32 boundingSphereRadius, rhi::RHIVirtualAllocation geometryDataSuballocation);
 
 	StaticMeshGeometryBuffers GetGeometryBuffers() const;
 
@@ -102,6 +113,7 @@ private:
 
 	lib::SharedPtr<rdr::Buffer> m_submeshesBuffer;
 	lib::SharedPtr<rdr::Buffer> m_meshletsBuffer;
+	lib::SharedPtr<rdr::Buffer> m_meshesBuffer;
 };
 
 } // spt::rsc

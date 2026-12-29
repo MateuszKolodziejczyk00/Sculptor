@@ -10,6 +10,7 @@
 namespace spt::rdr
 {
 
+class Pipeline;
 class QueryPool;
 class CommandRecorder;
 
@@ -91,10 +92,10 @@ struct GPUStatisticsData
 		fullScope = nullptr;
 	}
 
-	lib::InlineDynamicArray<GPUStatisticsScopeData, 1024u> scopesPool;
+	lib::InlineDynamicArray<GPUStatisticsScopeData, 2048u> scopesPool;
 
-	lib::InlineDynamicArray<TransientAllocEventInfo, 1024u> transientAllocationsPool;
-	lib::InlineDynamicArray<TransientAllocEventInfo, 1024u> transientDeallocationsPool;
+	lib::InlineDynamicArray<TransientAllocEventInfo, 2048u> transientAllocationsPool;
+	lib::InlineDynamicArray<TransientAllocEventInfo, 2048u> transientDeallocationsPool;
 
 	GPUStatisticsScopeData* fullScope = nullptr;
 };
@@ -122,7 +123,7 @@ struct GPUStatisticsScopeDefinition
 	std::optional<Uint32> fragmentShaderInvocationsIdx;
 	std::optional<Uint32> computeShaderInvocationsIdx;
 
-	rdr::PipelineStateID statisticsPSO;
+	lib::SharedPtr<Pipeline> statisticsPipeline;
 
 	std::optional<Uint64> transientMemoryUsage;
 

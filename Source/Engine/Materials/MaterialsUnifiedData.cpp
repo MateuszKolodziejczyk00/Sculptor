@@ -58,12 +58,20 @@ void MaterialsUnifiedData::UpdateMaterialData(const rhi::RHIVirtualAllocation& s
 	rdr::UploadDataToBuffer(lib::Ref(m_materialsUnifiedBuffer), suballocation.GetOffset(), materialData, dataSize);
 }
 
+void MaterialsUnifiedData::UpdateMaterialDraw(MaterialDataHandle material, const MaterialDrawGPUData& materialDraw)
+{
+	const rdr::HLSLStorage<MaterialDrawGPUData> hlslMaterialDraw = materialDraw;
+	rdr::UploadDataToBuffer(lib::Ref(m_materialDrawsBuffer), material.id * sizeof(hlslMaterialDraw), reinterpret_cast<const Byte*>(&hlslMaterialDraw), sizeof(hlslMaterialDraw));
+}
+
 MaterialsUnifiedData::MaterialsUnifiedData()
 	: m_materialsUnifiedBuffer(CreateMaterialsUnifiedBuffer())
+	, m_materialDrawsBuffer(CreateMaterialDrawsBuffer())
 {
 	rdr::GPUApi::GetOnRendererCleanupDelegate().AddLambda([this]
 															{
 																m_materialsUnifiedBuffer.reset();
+																m_materialDrawsBuffer.reset();
 																m_materialTextures.clear();
 															});
 }
@@ -75,6 +83,15 @@ lib::SharedRef<rdr::Buffer> MaterialsUnifiedData::CreateMaterialsUnifiedBuffer()
 	const rhi::BufferDefinition bufferDefinition(1024 * 1024, lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst), rhi::EBufferFlags::WithVirtualSuballocations);
 
 	return rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("MaterialsUnifiedData"), bufferDefinition, allocationInfo);
+}
+
+lib::SharedRef<rdr::Buffer> MaterialsUnifiedData::CreateMaterialDrawsBuffer() const
+{
+	constexpr Uint64 materialDataHandlesNum = maxValue<Uint16> + 1u;
+
+	const rhi::BufferDefinition bufferDefinition(materialDataHandlesNum * sizeof(rdr::HLSLStorage<MaterialDrawGPUData>), lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst));
+
+	return rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("MaterialDraws"), bufferDefinition, rhi::EMemoryUsage::GPUOnly);
 }
 
 } // spt::mat

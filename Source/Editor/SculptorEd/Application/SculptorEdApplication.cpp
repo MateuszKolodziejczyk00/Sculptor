@@ -508,9 +508,9 @@ void SculptorEdApplication::RenderFrame(EditorFrameContext& frame, rdr::Swapchai
 		}
 
 		{
-#if WITH_GPU_CRASH_DUMPS
+#if SPT_ENABLE_GPU_CRASH_DUMPS
 			recorder->SetDebugCheckpoint("Pre UI Render");
-#endif // WITH_GPU_CRASH_DUMPS
+#endif // SPT_ENABLE_GPU_CRASH_DUMPS
 		}
 
 		{
@@ -545,9 +545,9 @@ void SculptorEdApplication::RenderFrame(EditorFrameContext& frame, rdr::Swapchai
 		}
 
 		{
-#if WITH_GPU_CRASH_DUMPS
+#if SPT_ENABLE_GPU_CRASH_DUMPS
 			recorder->SetDebugCheckpoint("Post UI Render");
-#endif // WITH_GPU_CRASH_DUMPS
+#endif // SPT_ENABLE_GPU_CRASH_DUMPS
 		}
 	}
 

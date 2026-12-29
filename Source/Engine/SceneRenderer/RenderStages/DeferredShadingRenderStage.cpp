@@ -29,8 +29,7 @@ END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(DeferredShadingPermutation)
-	SHADER_STRUCT_FIELD(Bool,              ENABLE_DDGI)
-	SHADER_STRUCT_FIELD(rdr::DebugFeature, TILED_SHADING_DEBUG)
+	SHADER_STRUCT_FIELD(Bool, ENABLE_DDGI)
 END_SHADER_STRUCT();
 
 
@@ -85,8 +84,7 @@ void ExecuteDeferredShading(rg::RenderGraphBuilder& graphBuilder, const Deferred
 	shaderConstants.luminanceTexture         = shadingParams.outputLuminance;
 
 	DeferredShadingPermutation permutation;
-	permutation.ENABLE_DDGI         = false;
-	permutation.TILED_SHADING_DEBUG = viewSpec.GetSettings().shading.tiledShadingDebug;
+	permutation.ENABLE_DDGI = false;
 
 	rdr::GPUPtr<ddgi::DDGIGPUScene> ddgiScene;
 	if (permutation.ENABLE_DDGI)
@@ -102,6 +100,40 @@ void ExecuteDeferredShading(rg::RenderGraphBuilder& graphBuilder, const Deferred
 }
 
 } // deferred_shading
+
+
+namespace lights_tiles_debug
+{
+
+BEGIN_SHADER_STRUCT(LightsTilesDebugViewConstants)
+	SHADER_STRUCT_FIELD(math::Vector2f,            invOutputRes)
+	SHADER_STRUCT_FIELD(math::Vector2f,            invRenderingRes)
+	SHADER_STRUCT_FIELD(gfx::SRVTexture2D<Real32>, depth)
+END_SHADER_STRUCT();
+
+
+SIMPLE_COMPUTE_PSO(LightsTilesDebugViewPSO, "Sculptor/Lights/LightsTilesDebugView.hlsl", LightsTilesDebugViewCS);
+
+
+static void RenderDebugView(rg::RenderGraphBuilder& graphBuilder, ViewRenderingSpec& viewSpec)
+{
+	SPT_PROFILER_FUNCTION();
+
+	const math::Vector2u outputRes        = viewSpec.GetOutputRes();
+	const ShadingViewContext& viewContext = viewSpec.GetShadingViewContext();
+
+	LightsTilesDebugViewConstants shaderConstants;
+	shaderConstants.invOutputRes    = outputRes.cast<Real32>().cwiseInverse();
+	shaderConstants.invRenderingRes = viewSpec.GetRenderingRes().cast<Real32>().cwiseInverse();
+	shaderConstants.depth           = viewContext.depth;
+
+	graphBuilder.Dispatch(RG_DEBUG_NAME("Lights Tiles Debug View"),
+						  LightsTilesDebugViewPSO::pso,
+						  math::Utils::DivideCeil(outputRes, math::Vector2u{ 8u, 8u }),
+						  rg::ShaderParams(shaderConstants, viewContext.viewShadingParams));
+}
+
+} // lights_tiles_debug
 
 DeferredShadingRenderStage::DeferredShadingRenderStage()
 {
@@ -138,13 +170,18 @@ void DeferredShadingRenderStage::OnRender(rg::RenderGraphBuilder& graphBuilder, 
 			.outputLuminance = luminance
 		};
 
-		m_stochasticDIRenderer.Render(graphBuilder, rendererInterface, renderScene, viewSpec, diParams);
+		m_stochasticDIRenderer.Render(graphBuilder, renderScene, viewSpec, diParams);
 	}
 	else
 	{
 		const deferred_shading::DeferredShadingParams params{ rendererInterface, viewSpec, renderScene, luminance };
 
 		deferred_shading::ExecuteDeferredShading(graphBuilder, params);
+	}
+
+	if (viewSpec.GetSettings().shading.tiledShadingDebug)
+	{
+		lights_tiles_debug::RenderDebugView(graphBuilder, viewSpec);
 	}
 
 	viewContext.luminance = luminance;

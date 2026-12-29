@@ -63,7 +63,7 @@ struct SceneRendererSettings
 	rhi::EFragmentFormat outputFormat = rhi::EFragmentFormat::None;
 	Bool resetAccumulation            = false;
 
-	lib::SharedPtr<rdr::TextureView> debugUAVTexture;
+	lib::SharedPtr<rdr::TextureView> debugOverlayTexture;
 	gfx::DebugRenderer* dynamicDebugRenderer = nullptr;
 	gfx::DebugRenderer* persistentDebugRenderer = nullptr;
 
@@ -160,7 +160,8 @@ enum class ESceneRenderSystem : Flags32
 	AtmosphereSystem   = BIT(6),
 	TerrainSystem      = BIT(7),
 	DecalsSystem       = BIT(8),
-	NUM                = 9,
+	FogVolumesSystem   = BIT(9),
+	NUM                = 10,
 
 	PlacementSystem    = TerrainSystem, // Placement system is tightly coupled with terrain rendering, so it shares the same bit
 

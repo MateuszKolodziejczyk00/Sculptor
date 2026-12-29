@@ -37,37 +37,37 @@ namespace debug
 
 bool HasValidCursorPos()
 {
-	return all(PARAMS_SHADER_DEBUG_COMMAND_BUFFER->mouseUV > 0.f);
+	const float2 mouseUV = PARAMS_SHADER_DEBUG_COMMAND_BUFFER->mouseUV;
+	return all(mouseUV > 0.f) && all(mouseUV < 1.f);
+}
+
+// Requires HasValidCursorPos
+uint2 GetHoveredPixel(uint2 resolution)
+{
+	return uint2(PARAMS_SHADER_DEBUG_COMMAND_BUFFER->mouseUV * resolution);
 }
 
 bool IsPixelHovered(uint2 coords, uint2 resolution)
 {
-	return all(round(PARAMS_SHADER_DEBUG_COMMAND_BUFFER->mouseUV * resolution) == coords);
+	if (!HasValidCursorPos())
+	{
+		return false;
+	}
+
+	return all(GetHoveredPixel(resolution) == coords);
 }
 
-void WriteDebugPixel(uint2 pixel, float4 value)
+// pixel is in output resolution, color has straight alpha
+void WriteOverlayPixel(int2 pixel, float4 color)
 {
-	PARAMS_SHADER_DEBUG_COMMAND_BUFFER->debugOutputTexture[pixel] = value;
-}
+	const int2 resolution = PARAMS_SHADER_DEBUG_COMMAND_BUFFER->overlayTexture.GetResolution();
 
-void WriteDebugPixel(uint2 pixel, float3 value)
-{
-	WriteDebugPixel(pixel, float4(value, 0.f));
-}
+	if (any(pixel < 0) || any(pixel >= resolution))
+	{
+		return;
+	}
 
-void WriteDebugPixel(uint2 pixel, float2 value)
-{
-	WriteDebugPixel(pixel, float4(value, 0.f, 0.f));
-}
-
-void WriteDebugPixel(uint2 pixel, float value)
-{
-	WriteDebugPixel(pixel, float4(value, 0.f, 0.f, 0.f));
-}
-
-void WriteDebugPixelOnScreen(uint2 pixel, float4 value)
-{
-	PARAMS_SHADER_DEBUG_COMMAND_BUFFER->debugOnScreenOutputTexture[pixel] = value;
+	PARAMS_SHADER_DEBUG_COMMAND_BUFFER->overlayTexture[pixel] = float4(color.rgb * color.a, color.a);
 }
 
 } // debug

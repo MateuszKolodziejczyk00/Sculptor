@@ -72,6 +72,7 @@ lib::DynamicArray<const char*> VulkanDeviceCommon::GetRequiredDeviceExtensions()
 	{
 		requiredExtensions.emplace_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
 		requiredExtensions.emplace_back(VK_NV_DEVICE_DIAGNOSTICS_CONFIG_EXTENSION_NAME);
+		requiredExtensions.emplace_back(VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME);
 	}
 
 #endif // SPT_ENABLE_NSIGHT_AFTERMATH
@@ -88,6 +89,8 @@ lib::DynamicArray<const char*> VulkanDeviceCommon::GetRequiredDeviceExtensions()
 		requiredExtensions.emplace_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
 		requiredExtensions.emplace_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
 		requiredExtensions.emplace_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+		requiredExtensions.emplace_back(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+		requiredExtensions.emplace_back(VK_EXT_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
 	}
 
 	return requiredExtensions;

@@ -54,10 +54,6 @@ void DeferredShadingCS(CS_INPUT input)
 			ViewLightingAccumulator lightingAccumulator = ViewLightingAccumulator::Create();
 			CalcReflectedLuminance(surface, surfaceGeometry, cluster, toView, INOUT lightingAccumulator);
 
-#if TILED_SHADING_DEBUG
-			TiledShadingDebug(pixel.xy, surface, surfaceGeometry, cluster);
-#endif // TILED_SHADING_DEBUG
-
 			float3 indirectIlluminance = 0.f;
 
 #if ENABLE_DDGI

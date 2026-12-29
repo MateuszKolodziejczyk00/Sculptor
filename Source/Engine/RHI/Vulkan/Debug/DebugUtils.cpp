@@ -1,5 +1,6 @@
 #include "DebugUtils.h"
 #include "Vulkan/VulkanRHI.h"
+#include "Vulkan/Debug/GPUCrashTracker.h"
 
 namespace spt::vulkan
 {
@@ -14,6 +15,13 @@ void DebugUtils::SetObjectName(VkDevice device, Uint64 object, VkObjectType obje
     objectNameInfo.pObjectName = name;
 
     SPT_VK_CHECK(vkSetDebugUtilsObjectNameEXT(device, &objectNameInfo));
+
+#if SPT_ENABLE_GPU_CRASH_DUMPS
+    if (VulkanRHI::GetSettings().AreGPUCrashDumpsEnabled())
+    {
+        GPUCrashTracker::OnObjectNamed(object, name);
+    }
+#endif // SPT_ENABLE_GPU_CRASH_DUMPS
 }
 
 #endif // SPT_RHI_DEBUG

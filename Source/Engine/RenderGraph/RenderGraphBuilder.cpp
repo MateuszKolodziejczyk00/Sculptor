@@ -1101,7 +1101,8 @@ void RenderGraphBuilder::ResolveNodeBufferAccesses(RGNode& node, const RGDepende
 		}
 
 		const ERGBufferAccess prevAccess           = accessedBuffer->GetLastAccessType();
-		const rhi::EPipelineStage prevAccessStages = accessedBuffer->GetLastAccessPipelineStages();
+		// Transient buffers are placed in memory that previous nodes could still be writing, so first access has to wait for all previous work
+		const rhi::EPipelineStage prevAccessStages = (!accessedBuffer->IsExternal() && prevAccess == ERGBufferAccess::Unknown) ? rhi::EPipelineStage::ALL_COMMANDS : accessedBuffer->GetLastAccessPipelineStages();
 
 		if (RequiresSynchronization(accessedBuffer, prevAccessStages, prevAccess, nextAccess, nextAccessStages))
 		{
@@ -1241,6 +1242,10 @@ void RenderGraphBuilder::ExecuteGraph()
 #if RG_ENABLE_DIAGNOSTICS
 	RGDiagnosticsPlayback diagnosticsPlayback;
 #endif // RG_ENABLE_DIAGNOSTICS
+
+#if SPT_ENABLE_GPU_CRASH_DUMPS
+	commandRecorder->SetDebugCheckpoint("Render Graph Begin");
+#endif // SPT_ENABLE_GPU_CRASH_DUMPS
 
 #if SPT_ENABLE_RENDER_GRAPH_CHECKPOINTS_VALIDATION
 	rdr::GPUCheckpointValidator checkpointValidator;

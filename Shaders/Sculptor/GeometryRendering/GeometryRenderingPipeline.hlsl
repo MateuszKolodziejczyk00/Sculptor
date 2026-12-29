@@ -86,15 +86,18 @@ void AppendOccludedMeshlet(in OccludedMeshletData occludedMeshlet)
 	uint outputOccludedMeshletIdx = 0;
 	if (WaveIsFirstLane())
 	{
-		outputOccludedMeshletIdx = PASS->occludedMeshletsCount.AtomicAdd(0u, occludedmeshletsNum);
+		outputOccludedMeshletIdx = PASS->occludedMeshletsNums.AtomicAdd(BATCH->batchIdx, occludedmeshletsNum);
 
-		const uint occludedMeshletsNum = outputOccludedMeshletIdx + occludedmeshletsNum;
+		const uint occludedMeshletsNum = min(outputOccludedMeshletIdx + occludedmeshletsNum, PASS->occludedMeshletsCapacity);
 		const uint requiredOccludedMeshletsGroups = (occludedMeshletsNum + TS_GROUP_SIZE - 1) / TS_GROUP_SIZE;
 		PASS->occludedMeshletsDispatchCommand.Cast<uint>().AtomicMax(0u, requiredOccludedMeshletsGroups);
 	}
 	outputOccludedMeshletIdx = WaveReadLaneFirst(outputOccludedMeshletIdx) + GetCompactedIndex(meshletOccludedBallot, WaveGetLaneIndex());
 
-	PASS->occludedMeshlets[outputOccludedMeshletIdx] = occludedMeshlet;
+	if (outputOccludedMeshletIdx < PASS->occludedMeshletsCapacity)
+	{
+		PASS->occludedMeshlets[outputOccludedMeshletIdx] = occludedMeshlet;
+	}
 }
 #endif // PARAM_GeometryDrawMeshes_VisibleGeometryPassParams
 
@@ -127,7 +130,9 @@ void GeometryPipeline_TS(in TSInput input)
 	const uint localMeshletIdx = input.globalID.x;
 	const uint groupFirstLocalMesletIdx = input.groupID.x * TS_GROUP_SIZE;
 #else
-	if(input.globalID.x >= PASS->occludedMeshletsCount[0])
+	const uint occludedMeshletsNum = min(PASS->occludedMeshletsNums[BATCH->batchIdx], PASS->occludedMeshletsCapacity);
+
+	if(input.globalID.x >= occludedMeshletsNum)
 	{
 		return;
 	}
@@ -137,7 +142,7 @@ void GeometryPipeline_TS(in TSInput input)
 	const uint localMeshletIdx = occludedMeshlet.localMeshletIdx;
 #endif // GEOMETRY_PASS_IDX == SPT_GEOMETRY_VISIBLE_GEOMETRY_PASS || GEOMETRY_PASS_IDX == SPT_GEOMETRY_DISOCCLUDED_GEOMETRY_PASS
 
-	const GeometryBatchElement batchElement = BATCH->batchElements[batchElementIdx];
+	const GeometryBatchElement batchElement = BATCH->batchElements[BATCH->elementsOffset + batchElementIdx];
 	const SubmeshGPUData submesh            = batchElement.submeshPtr.Load();
 	const RenderEntityGPUData entityData    = batchElement.entityPtr.Load();
 
@@ -373,11 +378,11 @@ void GeometryPipeline_MS(
 	const uint commandIdx = WaveActiveMin(groupIdxForCommands == groupID.x ? WaveGetLaneIndex() : MS_GROUP_SIZE); // select only one command per group
 	SPT_CHECK_MSG(commandIdx <= MS_GROUP_SIZE, L"Invalid command Idx");
 	const uint localMeshletIdx   = inPayload.firstLocalMeshletIdx + commandIdx;
-	const GeometryBatchElement batchElement = BATCH->batchElements[inPayload.batchElementIdx];
+	const GeometryBatchElement batchElement = BATCH->batchElements[BATCH->elementsOffset + inPayload.batchElementIdx];
 #else
 	const uint localMeshletIdx   = inPayload.localMeshletIdx[groupID.x];
 	const uint batchElementIdx   = inPayload.batchElementIdx[groupID.x];
-	const GeometryBatchElement batchElement = BATCH->batchElements[batchElementIdx];
+	const GeometryBatchElement batchElement = BATCH->batchElements[BATCH->elementsOffset + batchElementIdx];
 #endif // MESHLETS_SHARE_ENTITY
 
 	const RenderEntityGPUData entityData = batchElement.entityPtr.Load();

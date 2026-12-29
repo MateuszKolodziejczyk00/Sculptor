@@ -68,6 +68,7 @@ UGBInterface UGB()
 
 SPT_NAMED_DESCRIPTOR(SubmeshesArray, SCENE->geometry.staticMeshGeometryBuffers.submeshesArray.GetIndex());
 SPT_NAMED_DESCRIPTOR(MeshletsArray,  SCENE->geometry.staticMeshGeometryBuffers.meshletsArray.GetIndex());
+SPT_NAMED_DESCRIPTOR(MeshesArray,    SCENE->geometry.staticMeshGeometryBuffers.meshesArray.GetIndex());
 
 #endif // PARAM_RenderSceneConstants
 

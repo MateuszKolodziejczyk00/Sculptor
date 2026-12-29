@@ -15,6 +15,7 @@
 #include "Lights/Lighting.hlsli"
 #include "Utils/Sampling.hlsli"
 #include "Utils/Culling.hlsli"
+#include "Utils/Packing.hlsli"
 
 struct CS_INPUT
 {
@@ -33,8 +34,10 @@ void ComputeInScatteringCS(CS_INPUT input)
 
 		const float3 fogFroxelUVW = ComputeFogGridSampleUVW(*PARAMS_RENDER_VOLUMETRIC_FOG, VIEW->sceneView, input.globalID.xyz, PARAMS_RENDER_VOLUMETRIC_FOG->fogGridRes, PARAMS_RENDER_VOLUMETRIC_FOG->depthTexture, BindlessSamplers::LinearMinClampEdge());
 
-		const float4 scatteringExtinction = CONSTS->participatingMediaTexture.SampleLevel(BindlessSamplers::NearestClampEdge(), fogFroxelUVW, 0);
- 
+		// Same froxel as a nearest sample at fogFroxelUVW
+		const uint3 mediaFroxel = min(uint3(saturate(fogFroxelUVW) * PARAMS_RENDER_VOLUMETRIC_FOG->fogGridRes), PARAMS_RENDER_VOLUMETRIC_FOG->fogGridRes - 1u);
+		const float3 scattering = CONSTS->albedoTexture.Load(uint4(mediaFroxel, 0u)).rgb * UnpackRGB9E5(CONSTS->extinctionTexture.Load(uint4(mediaFroxel, 0u)));
+
 		const float fogFroxelLinearDepth = ComputeFogFroxelLinearDepth(fogFroxelUVW.z, fogNearPlane, fogFarPlane);
 
 		const float3 fogFroxelNDC = FogFroxelToNDC(fogFroxelUVW.xy, fogFroxelLinearDepth, projectionNearPlane);
@@ -49,7 +52,7 @@ void ComputeInScatteringCS(CS_INPUT input)
 		inScatteringParams.worldLocation              = fogFroxelWorldLocation;
 		inScatteringParams.toViewNormal               = normalize(VIEW->sceneView.viewLocation - fogFroxelWorldLocation);
 		inScatteringParams.phaseFunctionAnisotrophy   = SCENE->lights.heightFog.phaseAnisotropy;
-		inScatteringParams.inScatteringColor          = scatteringExtinction.rgb;
+		inScatteringParams.inScatteringColor          = scattering;
 		inScatteringParams.froxelDepthRange           = fogFroxelLinearDepth - prevFogFroxelLinearDepth;
 		inScatteringParams.directionalLightShadowTerm = CONSTS->directionalLightShadowTerm.Load(uint4(input.globalID, 0u)).r;
 
@@ -75,13 +78,9 @@ void ComputeInScatteringCS(CS_INPUT input)
 		{
 			const float3 biasedIndirectUVW = fogFroxelUVW - float3(0.f, 0.f, froxelWDelta);
 			const float3 indirectInScattering = CONSTS->indirectInScatteringTexture.SampleLevel(BindlessSamplers::LinearClampEdge(), biasedIndirectUVW, 0.f);
-			inScattering += indirectInScattering * scatteringExtinction.rgb;
+			inScattering += indirectInScattering * scattering;
 		}
 
-		float4 inScatteringExtinction = float4(inScattering, scatteringExtinction.w);
-
-		inScatteringExtinction.rgb = LuminanceToExposedLuminance(inScatteringExtinction.rgb);
-
-		CONSTS->inScatteringTexture[input.globalID] = inScatteringExtinction;
+		CONSTS->inScatteringTexture[input.globalID] = float4(LuminanceToExposedLuminance(inScattering), 0.f);
 	}
 }

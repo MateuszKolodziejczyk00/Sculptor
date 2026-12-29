@@ -123,11 +123,11 @@ void ShadowMapRenderStage::RenderDepth(rg::RenderGraphBuilder& graphBuilder, Sce
 	SPT_PROFILER_FUNCTION();
 
 	const StaticMeshesRenderSystem& staticMeshesSystem = rendererInterface.GetRenderSystemChecked<StaticMeshesRenderSystem>();
-	const GeometryPassDataCollection& cachedGeometryPassData = staticMeshesSystem.GetCachedOpaqueGeometryPassData();
+	const GeometryPassDataCollection& cachedGeometryPassData = staticMeshesSystem.GetGeometryPassData(mat::EDrawList::OpaqueShadows);
 
 	const rg::RGTextureViewHandle shadowMapView = graphBuilder.CreateTextureMipView(depthRenderTargetView, 0u);
 
-	gp::GeometryPassParams geometryPassParams(viewSpec, cachedGeometryPassData);
+	gp::GeometryPassParams geometryPassParams(viewSpec, cachedGeometryPassData, m_geometryFeedback);
 	geometryPassParams.depth = shadowMapView;
 
 	gp::GeometryPipelineExecutor* depthOnlyExecutor = depth_only::CreatePipelineExecutor(graphBuilder, geometryPassParams);
@@ -155,7 +155,7 @@ void ShadowMapRenderStage::RenderCSM(rg::RenderGraphBuilder& graphBuilder, Scene
 	const rg::RGTextureViewHandle historyHiZ = graphBuilder.TryAcquireExternalTextureView(m_historyHiZ);
 
 	const StaticMeshesRenderSystem& staticMeshesSystem = rendererInterface.GetRenderSystemChecked<StaticMeshesRenderSystem>();
-	const GeometryPassDataCollection& cachedGeometryPassData = staticMeshesSystem.GetCachedOpaqueGeometryPassData();
+	const GeometryPassDataCollection& cachedGeometryPassData = staticMeshesSystem.GetGeometryPassData(mat::EDrawList::OpaqueShadows);
 
 	const rg::RGTextureViewHandle shadowMapMipView = graphBuilder.CreateTextureMipView(shadowMap, 0u);
 
@@ -167,7 +167,7 @@ void ShadowMapRenderStage::RenderCSM(rg::RenderGraphBuilder& graphBuilder, Scene
 	                                            ? graphBuilder.CreateTextureView(RG_DEBUG_NAME("Shadow Map Tile"), rg::TextureDef(res, shadowMap->GetFormat()))
 	                                            : shadowMapMipView;
 
-	gp::GeometryPassParams geometryPassParams(viewSpec, cachedGeometryPassData);
+	gp::GeometryPassParams geometryPassParams(viewSpec, cachedGeometryPassData, m_geometryFeedback);
 	geometryPassParams.historyHiZ = historyHiZ;
 	geometryPassParams.depth      = shadowMapView;
 	geometryPassParams.hiZ        = currentHiZ;

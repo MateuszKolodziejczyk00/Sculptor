@@ -184,6 +184,32 @@ half UnpackHalf(in uint16_t value)
 	return (half)f16tof32(packed);
 }
 
+// RGB9E5 shared exponent packing, same as the D3D / Vulkan format: 9-bit mantissas (R in low bits), 5-bit exponent with bias 15
+// Range is [0, 65408], negative values are stored as 0
+
+uint PackRGB9E5(in float3 value)
+{
+	const float3 clamped = clamp(value, 0.f, 65408.f);
+	const float maxChannel = max(clamped.r, max(clamped.g, clamped.b));
+
+	// floor(log2(maxChannel)) from the float exponent bits, clamped so that the biased exponent is at least 0
+	int exponent = max(int((asuint(maxChannel) >> 23) & 0xFF) - 127, -16) + 16;
+	// Rounding the largest channel can overflow 9 bits, then the next exponent is used
+	if (uint(floor(maxChannel * exp2(24 - exponent) + 0.5f)) == 512u)
+	{
+		++exponent;
+	}
+
+	const uint3 mantissas = uint3(floor(clamped * exp2(24 - exponent) + 0.5f));
+	return mantissas.r | (mantissas.g << 9) | (mantissas.b << 18) | (uint(exponent) << 27);
+}
+
+float3 UnpackRGB9E5(in uint packed)
+{
+	const uint3 mantissas = uint3(packed, packed >> 9, packed >> 18) & 0x1FF;
+	return float3(mantissas) * exp2(float(int(packed >> 27) - 24));
+}
+
 float2 PackTangentNormalToXY(in float3 normal)
 {
 	normal = normalize(normal);

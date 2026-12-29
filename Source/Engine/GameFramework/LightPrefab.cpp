@@ -53,11 +53,13 @@ lib::DynamicArray<Byte> PrefabLightEntityDefinition::Compile(as::PrefabCompiler&
 	return compiledData;
 }
 
-void PrefabLightEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData)
+void PrefabLightEntityDefinition::Spawn(const EntitySpawnParams& params)
 {
-	SPT_CHECK(compiledData.size() == sizeof(CompiledLightEntity));
+	SpawnContext& context = params.context;
 
-	const CompiledLightEntity& compiledLight = *reinterpret_cast<const CompiledLightEntity*>(compiledData.data());
+	SPT_CHECK(params.compiledData.size() == sizeof(CompiledLightEntity));
+
+	const CompiledLightEntity& compiledLight = *reinterpret_cast<const CompiledLightEntity*>(params.compiledData.data());
 
 	const LightEntityHandle lightHandle = context.world.lights.entities.Add(LightEntity
 		{
@@ -73,12 +75,10 @@ void PrefabLightEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx,
 				.flags          = compiledLight.flags,
 				.iesProfile     = context.assetsSystem.GetLoadedAsset<as::IESProfileAsset>(compiledLight.iesProfile)
 			},
-			.owningPrefab = &context.prefabInstance,
-			.next         = context.prefabInstance.lights
+			.owningPrefab = &context.prefabInstance
 		});
-	context.prefabInstance.lights = lightHandle;
 
-	context.world.entities.SetTypedEntity(context.prefabInstance.entities, entityIdx, lightHandle);
+	context.world.lights.ranges.GetRef(context.prefabInstance.lights, params.idxInType) = lightHandle;
 }
 
 } // spt::gf

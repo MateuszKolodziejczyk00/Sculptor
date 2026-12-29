@@ -1,6 +1,5 @@
 #include "RenderScene.h"
-#include "ResourcesManager.h"
-#include "Utils/TransfersUtils.h"
+#include "RenderGraphBuilder.h"
 #include "EngineFrame.h"
 
 
@@ -11,8 +10,8 @@ namespace spt::rsc
 // RenderScene ===================================================================================
 
 RenderScene::RenderScene()
-	: m_instances("RenderSceneInstancesPool")
-	, m_renderEntitiesBuffer(CreateInstancesBuffer())
+	: m_instances("RenderSceneInstancesPool", 128u, 2048u * 1024u)
+	, m_gpuRenderEntities(RENDERER_RESOURCE_NAME("RenderEntitiesGPUDataBuffer"))
 {
 }
 
@@ -20,13 +19,8 @@ void RenderScene::PostFrameDataUpdate(const engn::FrameContext& frame)
 {
 	SPT_PROFILER_FUNCTION();
 
-	rt.instances.Flush();
-	materials.slots.Flush();
-	draws.draws.Flush();
 	lighting.pointLights.Flush();
 	lighting.spotLights.Flush();
-
-	m_instances.Flush();
 }
 
 void RenderScene::BeginFrame(const engn::FrameContext& frame)
@@ -53,29 +47,13 @@ RenderInstanceHandle RenderScene::CreateInstance(const RenderInstanceDef& def)
 {
 	SPT_PROFILER_FUNCTION();
 
-	RenderInstance instanceData;
-	instanceData.transform = def.transform;
-	const RenderInstanceHandle instanceHandle = m_instances.Add(instanceData);
+	return m_instances.Add(RenderInstance{ .transform = def.transform });
+}
 
-	const Uint32 idx = instanceHandle.idx;
-
-	const math::Matrix4f& transformMatrix = def.transform.matrix();
-
-	const Real32 scaleX2 = transformMatrix.row(0).head<3>().squaredNorm();
-	const Real32 scaleY2 = transformMatrix.row(1).head<3>().squaredNorm();
-	const Real32 scaleZ2 = transformMatrix.row(2).head<3>().squaredNorm();
-
-	const Real32 maxScale = std::max(std::max(scaleX2, scaleY2), scaleZ2);
-	const Real32 uniformScale = std::sqrt(maxScale);
-
-	RenderEntityGPUData entityGPUData;
-	entityGPUData.transform    = transformMatrix;
-	entityGPUData.uniformScale = uniformScale;
-
-	const Byte* entityDataPtr = reinterpret_cast<const Byte*>(&entityGPUData);
-	rdr::UploadDataToBuffer(m_renderEntitiesBuffer, idx * sizeof(RenderEntityGPUData), entityDataPtr, sizeof(RenderEntityGPUData));
-
-	return instanceHandle;
+void RenderScene::SetInstanceTransform(RenderInstanceHandle instanceHandle, const math::Affine3f& transform)
+{
+	m_instances.GetRef(instanceHandle).transform = transform;
+	m_instances.MarkAsDirty(instanceHandle);
 }
 
 void RenderScene::DeleteInstance(RenderInstanceHandle instanceHandle)
@@ -83,9 +61,41 @@ void RenderScene::DeleteInstance(RenderInstanceHandle instanceHandle)
 	m_instances.Delete(instanceHandle);
 }
 
-const lib::SharedRef<rdr::Buffer>& RenderScene::GetRenderEntitiesBuffer() const
+void RenderScene::ReserveInstancesGPUBuffer()
 {
-	return m_renderEntitiesBuffer;
+	constexpr Uint32 minCapacity = 64u * 1024u;
+
+	m_gpuRenderEntities.Reserve(std::max(m_instances.GetNumSlots(), minCapacity));
+}
+
+void RenderScene::UpdateInstancesGPUData(rg::RenderGraphBuilder& graphBuilder)
+{
+	SPT_PROFILER_FUNCTION();
+
+	// GetInstanceGPUDataPtr computes offsets from the C++ size
+	SPT_STATIC_CHECK(sizeof(rdr::HLSLStorage<RenderEntityGPUData>) == sizeof(RenderEntityGPUData));
+
+	m_instances.ForEachDirty([&](RenderInstanceHandle handle, const RenderInstance& instance)
+	{
+		const math::Matrix4f& transformMatrix = instance.transform.matrix();
+
+		const Real32 maxScaleSq = transformMatrix.topLeftCorner<3, 3>().colwise().squaredNorm().maxCoeff();
+
+		RenderEntityGPUData entityGPUData;
+		entityGPUData.transform    = transformMatrix;
+		entityGPUData.uniformScale = std::sqrt(maxScaleSq);
+
+		m_gpuRenderEntities.Write(graphBuilder, handle.idx, entityGPUData);
+	});
+
+	m_instances.Flush();
+
+	m_gpuRenderEntities.Flush(graphBuilder);
+}
+
+const lib::SharedPtr<rdr::Buffer>& RenderScene::GetRenderEntitiesBuffer() const
+{
+	return m_gpuRenderEntities.GetBuffer();
 }
 
 void RenderScene::SetTerrainDefinition(const TerrainDefinition& definition)
@@ -106,21 +116,6 @@ void RenderScene::SetCloudscapeDefinition(const CloudscapeDefinition& definition
 const CloudscapeDefinition& RenderScene::GetCloudscapeDefinition() const
 {
 	return m_cloudscapeDefinition;
-}
-
-lib::SharedRef<rdr::Buffer> RenderScene::CreateInstancesBuffer() const
-{
-	rhi::RHIAllocationInfo renderEntitiesAllocationInfo;
-	renderEntitiesAllocationInfo.memoryUsage = rhi::EMemoryUsage::GPUOnly;
-
-	const Uint64 maxInstancesNum = 32384u * 2u;
-
-	rhi::BufferDefinition renderEntitiesBufferDef;
-	renderEntitiesBufferDef.size = maxInstancesNum * sizeof(RenderEntityGPUData);
-	renderEntitiesBufferDef.usage = lib::Flags(rhi::EBufferUsage::Storage, rhi::EBufferUsage::TransferDst);
-	renderEntitiesBufferDef.flags = rhi::EBufferFlags::WithVirtualSuballocations;
-
-	return rdr::ResourcesManager::CreateBuffer(RENDERER_RESOURCE_NAME("RenderEntitiesGPUDataBuffer"), renderEntitiesBufferDef, renderEntitiesAllocationInfo);
 }
 
 } // spt::rsc

@@ -24,6 +24,40 @@ struct CompiledMeshEntity
 };
 
 
+static lib::Span<const as::ResourcePathID> GetMaterialIDs(lib::Span<const Byte> compiledData)
+{
+	const CompiledMeshEntity& compiledMesh = *reinterpret_cast<const CompiledMeshEntity*>(compiledData.data());
+	return lib::Span<const as::ResourcePathID>(reinterpret_cast<const as::ResourcePathID*>(compiledData.data() + sizeof(CompiledMeshEntity)), compiledMesh.materialsNum);
+}
+
+PrefabMeshRuntimeData::PrefabMeshRuntimeData(const as::PrefabEntityInitParams& params)
+{
+	TCX_SCRATCH_SCOPE();
+
+	const lib::Span<const as::ResourcePathID> materialIDs = GetMaterialIDs(params.compiledData);
+	if (materialIDs.empty())
+	{
+		return;
+	}
+
+	const lib::Span<mat::MaterialHandle> materialHandles = tcx::Scratch().AllocateSpanUninitialized<mat::MaterialHandle>(materialIDs.size());
+	for (Uint32 matIdx = 0u; matIdx < materialIDs.size(); ++matIdx)
+	{
+		const as::MaterialAssetHandle material = params.assetsSystem.GetLoadedAsset<as::MaterialAsset>(materialIDs[matIdx]);
+		if (!material.IsValid())
+		{
+			SPT_LOG_ERROR(PrefabMeshEntity, "Material {} of PrefabMeshEntity is invalid, the entity will not be spawned", matIdx);
+			return;
+		}
+
+		materialHandles[matIdx] = material->GetMaterialEntity();
+		SPT_CHECK(materialHandles[matIdx].valid());
+	}
+
+	defaultMaterialSet = rsc::MaterialSets::Get().Create(materialHandles);
+}
+
+
 lib::DynamicArray<Byte> PrefabMeshEntityDefinition::Compile(as::PrefabCompiler& compiler) const
 {
 	const Uint32 materialsNum = static_cast<Uint32>(materials.size());
@@ -60,18 +94,50 @@ void PrefabMeshEntityDefinition::ApplyParameter(const SetParameterContext& conte
 {
 	SPT_CHECK(binding.memberKey == materialsMember);
 
-	const MeshEntityHandle meshHandle = context.world.entities.GetTypedEntityHandle<MeshEntityHandle>(context.prefabInstance.entities, binding.entityIdx);
-	const MeshEntity& mesh = context.world.meshes.entities.GetRef(meshHandle);
+	const Uint32 idxInType = context.prefabInstance.prefab->GetIdxInType(binding.entityIdx);
+	const MeshEntityHandle meshHandle = context.world.meshes.ranges.GetRef(context.prefabInstance.meshes, idxInType);
+	MeshEntity& mesh = context.world.meshes.entities.GetRef(meshHandle);
 
-	context.world.materials.SetMaterial(mesh.def.materialSlots, binding.elementIdx, *static_cast<const as::MaterialAssetHandle*>(payload.data));
+	const as::MaterialAssetHandle& materialAsset = *static_cast<const as::MaterialAssetHandle*>(payload.data);
+	SPT_CHECK(materialAsset.IsValid());
+
+	const mat::MaterialHandle material = materialAsset->GetMaterialEntity();
+	SPT_CHECK(material.valid());
+
+	rsc::MaterialSets& materialSets = rsc::MaterialSets::Get();
+
+	const lib::Span<const mat::MaterialHandle> prevMaterials = materialSets.GetMaterials(mesh.render.materialSet);
+	SPT_CHECK(binding.elementIdx < prevMaterials.size());
+
+	if (prevMaterials[binding.elementIdx] == material)
+	{
+		return;
+	}
+
+	// Shared with the prefab, or with the draw that the previous frame may still be rendering
+	if (materialSets.IsShared(mesh.render.materialSet))
+	{
+		TCX_SCRATCH_SCOPE();
+
+		const lib::Span<mat::MaterialHandle> newMaterials = tcx::Scratch().AllocateSpanUninitialized<mat::MaterialHandle>(prevMaterials.size());
+		std::ranges::copy(prevMaterials, newMaterials.begin());
+		newMaterials[binding.elementIdx] = material;
+
+		mesh.render.materialSet = materialSets.Create(newMaterials);
+	}
+	else
+	{
+		materialSets.SetMaterial(mesh.render.materialSet, binding.elementIdx, material);
+	}
+
 	context.world.meshes.entities.MarkAsDirty(meshHandle);
 }
 
-void PrefabMeshEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx, lib::Span<const Byte> compiledData)
+void PrefabMeshEntityDefinition::Spawn(const TypedEntitySpawnParams<RuntimeData>& params)
 {
-	TCX_SCRATCH_SCOPE();
+	SpawnContext& context = params.context;
 
-	const CompiledMeshEntity& compiledMesh = *reinterpret_cast<const CompiledMeshEntity*>(compiledData.data());
+	const CompiledMeshEntity& compiledMesh = *reinterpret_cast<const CompiledMeshEntity*>(params.compiledData.data());
 
 	as::MeshAssetHandle meshAsset = context.assetsSystem.GetLoadedAsset<as::MeshAsset>(compiledMesh.mesh);
 	if (!meshAsset.IsValid())
@@ -86,28 +152,27 @@ void PrefabMeshEntityDefinition::Spawn(SpawnContext& context, Uint32 entityIdx, 
 		return;
 	}
 
-	const lib::Span<const as::ResourcePathID> materialAssets(reinterpret_cast<const as::ResourcePathID*>(compiledData.data() + sizeof(CompiledMeshEntity)), compiledMesh.materialsNum);
-
-	lib::ManagedSpan<as::MaterialAssetHandle> materialSlotsArray = tcx::Scratch().AllocateArray<as::MaterialAssetHandle>(materialAssets.size());
-	for (Uint32 matIdx = 0u; matIdx < materialAssets.size(); ++matIdx)
+	const rsc::MaterialSetHandle& materialSet = params.runtimeData.defaultMaterialSet;
+	if (!materialSet.IsValid())
 	{
-		materialSlotsArray[matIdx] = context.assetsSystem.GetLoadedAsset<as::MaterialAsset>(materialAssets[matIdx]);
+		return;
 	}
 
 	const MeshEntityHandle meshHandle = context.world.meshes.entities.Add(MeshEntity
 		{
 			.def =
 			{
-				.mesh          = meshAsset,
-				.materialSlots = context.world.materials.CreateMaterialSlotsChain(materialSlotsArray),
-				.transform     = compiledMesh.transform,
-				.owningPrefab  = &context.prefabInstance
+				.mesh         = meshAsset,
+				.transform    = compiledMesh.transform,
+				.owningPrefab = &context.prefabInstance
 			},
-			.next = context.prefabInstance.meshes
+			.render =
+			{
+				.materialSet = materialSet
+			}
 		});
-	context.prefabInstance.meshes = meshHandle;
 
-	context.world.entities.SetTypedEntity(context.prefabInstance.entities, entityIdx, meshHandle);
+	context.world.meshes.ranges.GetRef(context.prefabInstance.meshes, params.idxInType) = meshHandle;
 }
 
 } // spt::gf

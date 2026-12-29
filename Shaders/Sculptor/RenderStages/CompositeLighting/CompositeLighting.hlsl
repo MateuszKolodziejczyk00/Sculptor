@@ -124,13 +124,12 @@ IntegratedVolumetricFog SampleInegratedVolumetricFog(in float2 uv, in float line
 	const float zBias = 2 * froxelDepth;
 	fogFroxelUVW.z -= zBias;
 
-	const float4 inScatteringTransmittance = SampleTricubic(CONSTS->fogParams->integratedInScatteringTexture, BindlessSamplers::LinearClampEdge(), fogFroxelUVW, CONSTS->fogParams->fogResolution);
+	const float4 inScattering = SampleTricubic(CONSTS->fogParams->integratedInScatteringTexture, BindlessSamplers::LinearClampEdge(), fogFroxelUVW, CONSTS->fogParams->fogResolution);
+	const float3 opticalDepth = SampleTricubic(CONSTS->fogParams->integratedOpticalDepthTexture, BindlessSamplers::LinearClampEdge(), fogFroxelUVW, CONSTS->fogParams->fogResolution);
 
 	IntegratedVolumetricFog result;
-	result.inScattering  = inScatteringTransmittance.rgb;
-	// Exact while height fog is the only medium. pow(x, 1) isn't exact, so it would change the image also with grey extinction
-	const float3 tint = CONSTS->fogParams->extinctionTint;
-	result.transmittance = select(AreNearlyEqual(tint, float3(1.f, 1.f, 1.f)), inScatteringTransmittance.a, pow(max(inScatteringTransmittance.a, 0.f), tint));
+	result.inScattering  = inScattering.rgb;
+	result.transmittance = exp(-opticalDepth);
 
 	return result;
 }

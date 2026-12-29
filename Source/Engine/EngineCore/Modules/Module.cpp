@@ -72,9 +72,45 @@ void UnloadModule(const ModuleHandle &moduleHandle)
 	}
 }
 
+lib::Path GetTempModulesDirectory()
+{
+	return GetEngine().GetPaths().executableDirectory / "TempBin";
+}
+
+void RemoveStaleModuleCopies()
+{
+	const lib::Path tempPath = GetTempModulesDirectory();
+
+	std::error_code ec;
+	Uint32 removedFilesNum = 0u;
+
+	// Dlls still mapped by another running instance fail to delete, which keeps them (and their pdbs) alive
+	for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(tempPath, ec))
+	{
+		if (entry.path().extension() == L".dll" && std::filesystem::remove(entry.path(), ec))
+		{
+			++removedFilesNum;
+		}
+	}
+
+	for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(tempPath, ec))
+	{
+		lib::Path dllPath = entry.path();
+		if (dllPath.extension() == L".pdb" && !std::filesystem::exists(dllPath.replace_extension(L".dll"), ec) && !ec && std::filesystem::remove(entry.path(), ec))
+		{
+			++removedFilesNum;
+		}
+	}
+
+	if (removedFilesNum > 0u)
+	{
+		SPT_LOG_INFO(ModulesManager, "Removed {} stale module copies from {}", removedFilesNum, tempPath.string());
+	}
+}
+
 ModuleHandle LoadModuleCopy(const lib::Path& modulePath)
 {
-	const lib::Path tempPath = GetEngine().GetPaths().executableDirectory / "TempBin";
+	const lib::Path tempPath = GetTempModulesDirectory();
 
 	std::error_code ec;
 	std::filesystem::create_directories(tempPath, ec);
@@ -104,7 +140,15 @@ ModuleHandle LoadModuleCopy(const lib::Path& modulePath)
 		}
 	}
 
-	return LoadModule(copiedDllPath);
+	ModuleHandle handle = LoadModule(copiedDllPath);
+	if (!handle.IsValid())
+	{
+		// Hot reload retries every frame while the module is still being written, so don't leave a pair per try
+		std::filesystem::remove(copiedDllPath, ec);
+		std::filesystem::remove(copiedPdbPath, ec);
+	}
+
+	return handle;
 }
 
 void InitializeModule(const ModuleHandle& moduleHandle, const EngineGlobals& globals, lib::ModuleDescriptor& outModuleDescriptor)
@@ -147,6 +191,8 @@ ModulesManager::~ModulesManager()
 
 void ModulesManager::Initialize()
 {
+	utils::RemoveStaleModuleCopies();
+
 	auto onFileModified = [this](const lib::FileModifiedPayload& payload)
 	{
 		if (payload.fileName.find(".dll") != lib::String::npos)

@@ -65,12 +65,13 @@ void RenderMesh::Initialize(const MeshDefinition& meshDef)
 		gpuMeshlet.boundingSphereRadius    = meshlet.boundingSphereRadius;
 	}
 
-	m_geometryData = StaticMeshUnifiedData::Get().BuildStaticMeshData(submeshesData, meshletsData, geometrySuballocation);
+	m_geometryData = StaticMeshUnifiedData::Get().BuildStaticMeshData(submeshesData, meshletsData, meshDef.boundingSphereCenter, meshDef.boundingSphereRadius, geometrySuballocation);
 
 	m_boundingSphereCenter = meshDef.boundingSphereCenter;
 	m_boundingSphereRadius = meshDef.boundingSphereRadius;
 
 	m_submeshesPtr = SubmeshGPUPtr(static_cast<Uint32>(m_geometryData.submeshesSuballocation.GetOffset()));
+	m_meshPtr      = MeshGPUPtr(static_cast<Uint32>(m_geometryData.meshSuballocation.GetOffset()));
 
 	SPT_CHECK(!submeshes.empty());
 	SPT_CHECK(m_submeshRenderingDefs.empty());
@@ -86,7 +87,6 @@ void RenderMesh::Initialize(const MeshDefinition& meshDef)
 		SubmeshRenderingDefinition& submeshRenderingDef = m_submeshRenderingDefs.emplace_back();
 		submeshRenderingDef.trianglesNum     = submesh.indicesNum / 3;;
 		submeshRenderingDef.verticesNum      = submesh.verticesNum;
-		submeshRenderingDef.meshletsNum      = submesh.meshletsNum;
 		submeshRenderingDef.locationsAddress = geometryDataDeviceAddress + static_cast<Uint64>(gpuSubmesh.locationsOffset);
 		submeshRenderingDef.indicesAddress   = geometryDataDeviceAddress + static_cast<Uint64>(gpuSubmesh.indicesOffset);
 	}
@@ -104,6 +104,8 @@ void RenderMesh::Initialize(const MeshDefinition& meshDef)
 		rtGeoDef.uvsRange               = submeshesData[submeshIdx].uvsRange;
 
 	}
+
+	m_rtGeometriesRange = RTGeometriesUnifiedData::Get().Allocate(static_cast<Uint32>(m_rtGeometries.size()));
 
 	SPT_CHECK(IsValid());
 }
@@ -132,6 +134,8 @@ void RenderMesh::BuildBLASes(rdr::BLASBuilder& blasBuilder)
 
 		rtGeoDef.blas = blasBuilder.CreateBLAS(RENDERER_RESOURCE_NAME("Temp BLAS Name"), submeshBLAS, submeshBLASBuildInfo);
 	}
+
+	RTGeometriesUnifiedData::Get().Upload(m_rtGeometriesRange, m_rtGeometries);
 }
 
 } // spt::rsc
