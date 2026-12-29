@@ -32,6 +32,7 @@ namespace spt::rsc::gp
 struct ViewFeedback
 {
 	lib::StaticArray<std::atomic<Uint32>, mat::maxDrawBatchesNum> elementsNums         = {};
+	lib::StaticArray<std::atomic<Uint32>, mat::maxDrawBatchesNum> taskGroupsNums       = {};
 	lib::StaticArray<std::atomic<Uint32>, mat::maxDrawBatchesNum> occludedMeshletsNums = {};
 };
 

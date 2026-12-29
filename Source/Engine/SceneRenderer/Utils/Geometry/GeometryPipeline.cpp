@@ -36,11 +36,9 @@ BEGIN_SHADER_STRUCT(OccludedMeshletData)
 END_SHADER_STRUCT();
 
 
-BEGIN_SHADER_STRUCT(GeometryDrawMeshTaskCommand)
-	SHADER_STRUCT_FIELD(Uint32, dispatchGroupsX)
-	SHADER_STRUCT_FIELD(Uint32, dispatchGroupsY)
-	SHADER_STRUCT_FIELD(Uint32, dispatchGroupsZ)
+BEGIN_SHADER_STRUCT(GeometryTaskGroup)
 	SHADER_STRUCT_FIELD(Uint32, batchElemIdx)
+	SHADER_STRUCT_FIELD(Uint32, firstLocalMeshletIdx)
 END_SHADER_STRUCT();
 
 
@@ -54,8 +52,10 @@ END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(GeometryCullSubmeshes_VisibleGeometryPassParams)
-	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<GeometryDrawMeshTaskCommand>, drawCommands)
-	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,                      drawCommandsCount)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<GeometryTaskGroup>,                    taskGroups)
+	SHADER_STRUCT_FIELD(Uint32,                                                   taskGroupsCapacity)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,                               taskGroupsNums) /* Per geometry batch idx. Counts also task groups that didn't fit in the capacity */
+	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<DispatchOccludedBatchElementsCommand>, drawTaskGroupsCommand)
 
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<OccludedBatchElement>,                 occludedBatchElements)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,                               occludedBatchElementsCount)
@@ -64,8 +64,10 @@ END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(GeometryCullSubmeshes_DisoccludedGeometryPassParams)
-	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<GeometryDrawMeshTaskCommand>, drawCommands)
-	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,                      drawCommandsCount)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<GeometryTaskGroup>,                    taskGroups)
+	SHADER_STRUCT_FIELD(Uint32,                                                   taskGroupsCapacity)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,                               taskGroupsNums)
+	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<DispatchOccludedBatchElementsCommand>, drawTaskGroupsCommand)
 
 	SHADER_STRUCT_FIELD(gfx::TypedBuffer<OccludedBatchElement>, occludedBatchElements)
 	SHADER_STRUCT_FIELD(gfx::TypedBuffer<Uint32>,               occludedBatchElementsCount)
@@ -73,8 +75,7 @@ END_SHADER_STRUCT();
 
 
 BEGIN_RG_NODE_PARAMETERS_STRUCT(IndirectGeometryBatchDrawParams)
-	RG_BUFFER_VIEW(drawCommands,      rg::ERGBufferAccess::Read, rhi::EPipelineStage::DrawIndirect)
-	RG_BUFFER_VIEW(drawCommandsCount, rg::ERGBufferAccess::Read, rhi::EPipelineStage::DrawIndirect)
+	RG_BUFFER_VIEW(drawCommand, rg::ERGBufferAccess::Read, rhi::EPipelineStage::DrawIndirect)
 END_RG_NODE_PARAMETERS_STRUCT();
 
 
@@ -94,8 +95,8 @@ static rdr::GPUPtr<GeometryCullingParams> CreateCullingParams(rg::RenderGraphBui
 
 
 BEGIN_SHADER_STRUCT(GeometryDrawMeshes_VisibleGeometryPassParams)
-	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GeometryDrawMeshTaskCommand>, drawCommands)
-	
+	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GeometryTaskGroup>, taskGroups)
+
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<OccludedMeshletData>,                  occludedMeshlets)
 	SHADER_STRUCT_FIELD(Uint32,                                                   occludedMeshletsCapacity)
 	SHADER_STRUCT_FIELD(gfx::RWTypedBuffer<Uint32>,                               occludedMeshletsNums) /* Per geometry batch idx. Counts also meshlets that didn't fit in the capacity */
@@ -104,7 +105,7 @@ END_SHADER_STRUCT();
 
 
 BEGIN_SHADER_STRUCT(GeometryDrawMeshes_DisoccludedGeometryPassParams)
-	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GeometryDrawMeshTaskCommand>, drawCommands)
+	SHADER_STRUCT_FIELD(gfx::TypedBuffer<GeometryTaskGroup>, taskGroups)
 END_SHADER_STRUCT();
 
 
@@ -146,6 +147,7 @@ struct GeometryPassTraits<EGeometryPass::DisoccludedMeshletsPass>
 
 
 static constexpr Uint32 minElementsCapacity         = 4096u;
+static constexpr Uint32 minTaskGroupsCapacity       = 4096u;
 static constexpr Uint32 minOccludedMeshletsCapacity = 16u * 1024u;
 
 
@@ -162,9 +164,10 @@ struct BatchGPUData
 
 	GeometryGPUBatchData batchData;
 
-	rg::RGBufferViewHandle drawCommands;
-	rg::RGBufferViewHandle drawCommandsCount;
-	
+	rg::RGBufferViewHandle                       taskGroups;
+	Uint32                                       taskGroupsCapacity = 0u;
+	lib::StaticArray<rg::RGBufferViewHandle, 2u> drawTaskGroupsCommands; // Visible and disoccluded geometry pass
+
 	rg::RGBufferViewHandle occludedBatchElements;
 	rg::RGBufferViewHandle occludedBatchElementsCount;
 	rg::RGBufferViewHandle dispatchOccludedBatchElementsCommand;
@@ -175,19 +178,26 @@ struct BatchGPUData
 };
 
 
-static BatchGPUData CreateGPUBatch(rg::RenderGraphBuilder& graphBuilder, Uint32 elementsCapacity, Uint32 occludedMeshletsCapacity)
+static BatchGPUData CreateGPUBatch(rg::RenderGraphBuilder& graphBuilder, Uint32 elementsCapacity, Uint32 taskGroupsCapacity, Uint32 occludedMeshletsCapacity)
 {
 	SPT_PROFILER_FUNCTION();
 
 	BatchGPUData batchGPUData;
-	batchGPUData.drawCommands                         = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Draw Mesh Commands"), sizeof(GeometryDrawMeshTaskCommand) * elementsCapacity);
-	batchGPUData.drawCommandsCount                    = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Draw Mesh Commands Count"), sizeof(Uint32));
+	batchGPUData.taskGroups                           = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Task Groups"), sizeof(GeometryTaskGroup) * taskGroupsCapacity);
+	batchGPUData.taskGroupsCapacity                   = taskGroupsCapacity;
 	batchGPUData.occludedBatchElements                = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Occluded Batch Elements"), sizeof(OccludedBatchElement) * elementsCapacity);
 	batchGPUData.occludedBatchElementsCount           = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Occluded Batch Elements Count"), sizeof(Uint32));
 	batchGPUData.dispatchOccludedBatchElementsCommand = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Dispatch Occluded Batch Elements Command"), sizeof(DispatchOccludedBatchElementsCommand));
 	batchGPUData.occludedMeshlets                     = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Occluded Meshlets"), sizeof(OccludedMeshletData) * occludedMeshletsCapacity);
 	batchGPUData.occludedMeshletsCapacity             = occludedMeshletsCapacity;
 	batchGPUData.dispatchOccludedMeshletsCommand      = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Dispatch Occluded Meshlets Command"), sizeof(DispatchOccludedBatchElementsCommand));
+
+	for (rg::RGBufferViewHandle& drawTaskGroupsCommand : batchGPUData.drawTaskGroupsCommands)
+	{
+		drawTaskGroupsCommand = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Draw Task Groups Command"), sizeof(DispatchOccludedBatchElementsCommand));
+		graphBuilder.MemZeroBuffer(drawTaskGroupsCommand);
+		graphBuilder.FillBuffer(RG_DEBUG_NAME("Initialize Draw Task Groups Command YZ"), drawTaskGroupsCommand, sizeof(Uint32), 2u * sizeof(Uint32), 1u);
+	}
 
 	graphBuilder.MemZeroBuffer(batchGPUData.occludedBatchElementsCount);
 	graphBuilder.MemZeroBuffer(batchGPUData.dispatchOccludedBatchElementsCommand);
@@ -196,7 +206,7 @@ static BatchGPUData CreateGPUBatch(rg::RenderGraphBuilder& graphBuilder, Uint32 
 	graphBuilder.FillBuffer(RG_DEBUG_NAME("Initialize Dispatch Occluded Meshlets Command YZ"), batchGPUData.dispatchOccludedMeshletsCommand, sizeof(Uint32), 2u * sizeof(Uint32), 1u);
 
 	// Non-deterministic because of atomics
-	batchGPUData.drawCommands->SetNonDeterministic();
+	batchGPUData.taskGroups->SetNonDeterministic();
 	batchGPUData.occludedBatchElements->SetNonDeterministic();
 	batchGPUData.occludedMeshlets->SetNonDeterministic();
 
@@ -210,6 +220,7 @@ struct ViewGPUData
 	rg::RGBufferViewHandle elements;
 	rg::RGBufferViewHandle elementsNums;
 	rg::RGBufferViewHandle occludedMeshletsNums;
+	lib::StaticArray<rg::RGBufferViewHandle, 2u> taskGroupsNums; // Visible and disoccluded geometry pass
 };
 
 
@@ -223,6 +234,12 @@ static ViewGPUData CreateViewGPUData(rg::RenderGraphBuilder& graphBuilder)
 
 	graphBuilder.MemZeroBuffer(viewGPUData.elementsNums);
 	graphBuilder.MemZeroBuffer(viewGPUData.occludedMeshletsNums);
+
+	for (rg::RGBufferViewHandle& taskGroupsNums : viewGPUData.taskGroupsNums)
+	{
+		taskGroupsNums = graphBuilder.CreateStorageBufferView(RG_DEBUG_NAME("Task Groups Nums"), batchesNumsSize);
+		graphBuilder.MemZeroBuffer(taskGroupsNums);
+	}
 
 	return viewGPUData;
 }
@@ -244,9 +261,10 @@ static lib::DynamicArray<BatchGPUData> BuildGPUBatches(rg::RenderGraphBuilder& g
 	for (Uint32 batchIdx = 0u; batchIdx < passData.geometryBatches.size(); ++batchIdx)
 	{
 		const Uint32 elementsCapacity         = ComputeBatchCapacity(feedback.elementsNums[batchIdx], minElementsCapacity);
+		const Uint32 taskGroupsCapacity       = ComputeBatchCapacity(feedback.taskGroupsNums[batchIdx], minTaskGroupsCapacity);
 		const Uint32 occludedMeshletsCapacity = ComputeBatchCapacity(feedback.occludedMeshletsNums[batchIdx], minOccludedMeshletsCapacity);
 
-		BatchGPUData& batchGPUData = batchesGPUData.emplace_back(CreateGPUBatch(graphBuilder, elementsCapacity, occludedMeshletsCapacity));
+		BatchGPUData& batchGPUData = batchesGPUData.emplace_back(CreateGPUBatch(graphBuilder, elementsCapacity, taskGroupsCapacity, occludedMeshletsCapacity));
 		batchGPUData.permutation                = passData.geometryBatches[batchIdx];
 		batchGPUData.batchData.elementsOffset   = viewElementsCapacity;
 		batchGPUData.batchData.elementsCapacity = elementsCapacity;
@@ -346,12 +364,14 @@ static void ReadBackFeedback(rg::RenderGraphBuilder& graphBuilder, const Geometr
 	const Uint64 batchesNumsSize = sizeof(Uint32) * mat::maxDrawBatchesNum;
 
 	const lib::SharedRef<rdr::Buffer> elementsNums         = graphBuilder.DownloadBuffer(RG_DEBUG_NAME("Read Back Batch Elements Nums"), viewGPUData.elementsNums, 0u, batchesNumsSize);
+	const lib::SharedRef<rdr::Buffer> taskGroupsNums       = graphBuilder.DownloadBuffer(RG_DEBUG_NAME("Read Back Task Groups Nums"), viewGPUData.taskGroupsNums[0], 0u, batchesNumsSize);
 	const lib::SharedRef<rdr::Buffer> occludedMeshletsNums = graphBuilder.DownloadBuffer(RG_DEBUG_NAME("Read Back Occluded Meshlets Nums"), viewGPUData.occludedMeshletsNums, 0u, batchesNumsSize);
 
 	js::Launch(SPT_GENERIC_JOB_NAME,
-			   [feedback = geometryPassParams.feedback, elementsNums, occludedMeshletsNums]
+			   [feedback = geometryPassParams.feedback, elementsNums, taskGroupsNums, occludedMeshletsNums]
 			   {
 				   StoreFeedback(feedback->elementsNums, *elementsNums);
+				   StoreFeedback(feedback->taskGroupsNums, *taskGroupsNums);
 				   StoreFeedback(feedback->occludedMeshletsNums, *occludedMeshletsNums);
 			   },
 			   js::Prerequisites(graphBuilder.GetGPUFinishedEvent()));
@@ -384,7 +404,7 @@ COMPUTE_PSO(CullBatchElementsPSO)
 
 
 template<EGeometryPass passIdx>
-void CullBatchElements(rg::RenderGraphBuilder& graphBuilder, lib::Span<const BatchGPUData> gpuBatches)
+void CullBatchElements(rg::RenderGraphBuilder& graphBuilder, const ViewGPUData& viewGPUData, lib::Span<const BatchGPUData> gpuBatches)
 {
 	SPT_PROFILER_FUNCTION();
 
@@ -396,11 +416,11 @@ void CullBatchElements(rg::RenderGraphBuilder& graphBuilder, lib::Span<const Bat
 
 	for (const BatchGPUData& batchGPUData : gpuBatches)
 	{
-		graphBuilder.FillFullBuffer(RG_DEBUG_NAME("Initialize Draw Commands Count"), batchGPUData.drawCommandsCount, 0u);
-
 		CullSubmeshesParams cullSubmeshesParams;
-		cullSubmeshesParams.drawCommands               = batchGPUData.drawCommands;
-		cullSubmeshesParams.drawCommandsCount          = batchGPUData.drawCommandsCount;
+		cullSubmeshesParams.taskGroups                 = batchGPUData.taskGroups;
+		cullSubmeshesParams.taskGroupsCapacity         = batchGPUData.taskGroupsCapacity;
+		cullSubmeshesParams.taskGroupsNums             = viewGPUData.taskGroupsNums[static_cast<SizeType>(passIdx)];
+		cullSubmeshesParams.drawTaskGroupsCommand      = batchGPUData.drawTaskGroupsCommands[static_cast<SizeType>(passIdx)];
 		cullSubmeshesParams.occludedBatchElements      = batchGPUData.occludedBatchElements;
 		cullSubmeshesParams.occludedBatchElementsCount = batchGPUData.occludedBatchElementsCount;
 		if constexpr (passIdx == EGeometryPass::VisibleGeometryPass)
@@ -463,7 +483,7 @@ static void DrawBatchElements(rg::RenderGraphBuilder& graphBuilder, const Geomet
 	for (const BatchGPUData& batchGPUData : gpuBatches)
 	{
 		GeometryDrawMeshesParams drawMeshesParams;
-		drawMeshesParams.drawCommands = batchGPUData.drawCommands;
+		drawMeshesParams.taskGroups = batchGPUData.taskGroups;
 
 		if constexpr (passIdx == EGeometryPass::VisibleGeometryPass)
 		{
@@ -475,29 +495,23 @@ static void DrawBatchElements(rg::RenderGraphBuilder& graphBuilder, const Geomet
 
 		const rdr::PipelineStateID pipeline = pipelineContext.pipeline.CreatePipelineForBatch(geometryPassParams, batchGPUData.permutation, passIdx);
 
-		const Uint32 maxDrawsCount = batchGPUData.batchData.elementsCapacity;
-
 		IndirectGeometryBatchDrawParams indirectDrawParams;
-		indirectDrawParams.drawCommands      = batchGPUData.drawCommands;
-		indirectDrawParams.drawCommandsCount = batchGPUData.drawCommandsCount;
+		indirectDrawParams.drawCommand = batchGPUData.drawTaskGroupsCommands[static_cast<SizeType>(passIdx)];
 
 		graphBuilder.AddSubpass(RG_DEBUG_NAME_FORMATTED("Batch Subpass ({})", GeometryPassTraits<passIdx>::GetPassName()),
 								rg::ShaderParams(drawMeshesParams, batchGPUData.batchData),
 								std::tie(indirectDrawParams),
-								[indirectDrawParams, pipeline, maxDrawsCount]
+								[indirectDrawParams, pipeline]
 								(const lib::SharedRef<rdr::RenderContext>& renderContext, rdr::CommandRecorder& recorder)
 								{
 									recorder.BindGraphicsPipeline(pipeline);
 
-									const rdr::BufferView& drawCommandsView      = *indirectDrawParams.drawCommands->GetResource();
-									const rdr::BufferView& drawCommandsCountView = *indirectDrawParams.drawCommandsCount->GetResource();
+									const rdr::BufferView& drawCommandView = indirectDrawParams.drawCommand->GetResourceRef();
 
-									recorder.DrawMeshTasksIndirectCount(drawCommandsView.GetBuffer(),
-																		drawCommandsView.GetOffset(),
-																		sizeof(GeometryDrawMeshTaskCommand),
-																		drawCommandsCountView.GetBuffer(),
-																		drawCommandsCountView.GetOffset(),
-																		maxDrawsCount);
+									recorder.DrawMeshTasksIndirect(drawCommandView.GetBuffer(),
+																   drawCommandView.GetOffset(),
+																   sizeof(DispatchOccludedBatchElementsCommand),
+																   1u);
 								});
 	}
 }
@@ -521,7 +535,7 @@ static void DrawDisoccludedMeshlets(rg::RenderGraphBuilder& graphBuilder, const 
 		const rdr::PipelineStateID pipeline = pipelineContext.pipeline.CreatePipelineForBatch(geometryPassParams, batchGPUData.permutation, passIdx);
 
 		IndirectGeometryBatchDrawParams indirectDrawParams;
-		indirectDrawParams.drawCommands = batchGPUData.dispatchOccludedMeshletsCommand;
+		indirectDrawParams.drawCommand = batchGPUData.dispatchOccludedMeshletsCommand;
 
 		graphBuilder.AddSubpass(RG_DEBUG_NAME("Batch Subpass"),
 								rg::ShaderParams(drawMeshesParams, batchGPUData.batchData),
@@ -531,7 +545,7 @@ static void DrawDisoccludedMeshlets(rg::RenderGraphBuilder& graphBuilder, const 
 								{
 									recorder.BindGraphicsPipeline(pipeline);
 
-									const rdr::BufferView& dispatchCommandView = indirectDrawParams.drawCommands->GetResourceRef();
+									const rdr::BufferView& dispatchCommandView = indirectDrawParams.drawCommand->GetResourceRef();
 
 									recorder.DrawMeshTasksIndirect(dispatchCommandView.GetBuffer(),
 																   dispatchCommandView.GetOffset(),
@@ -547,7 +561,7 @@ static void DrawGeometryVisibleLastFrame(rg::RenderGraphBuilder& graphBuilder, c
 	SPT_PROFILER_FUNCTION();
 
 	ExpandDraws(graphBuilder, geometryPassParams, viewGPUData, gpuBatches);
-	CullBatchElements<EGeometryPass::VisibleGeometryPass>(graphBuilder, gpuBatches);
+	CullBatchElements<EGeometryPass::VisibleGeometryPass>(graphBuilder, viewGPUData, gpuBatches);
 	DrawBatchElements<EGeometryPass::VisibleGeometryPass>(graphBuilder, geometryPassParams, pipelineContext, viewGPUData, gpuBatches);
 	ReadBackFeedback(graphBuilder, geometryPassParams, viewGPUData);
 }
@@ -557,7 +571,7 @@ static void DrawDisoccludedGeometry(rg::RenderGraphBuilder& graphBuilder, const 
 {
 	SPT_PROFILER_FUNCTION();
 
-	CullBatchElements<EGeometryPass::DisoccludedGeometryPass>(graphBuilder, gpuBatches);
+	CullBatchElements<EGeometryPass::DisoccludedGeometryPass>(graphBuilder, viewGPUData, gpuBatches);
 	DrawBatchElements<EGeometryPass::DisoccludedGeometryPass>(graphBuilder, geometryPassParams, pipelineContext, viewGPUData, gpuBatches);
 	DrawDisoccludedMeshlets(graphBuilder, geometryPassParams, pipelineContext, viewGPUData, gpuBatches);
 }

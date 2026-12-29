@@ -31,8 +31,6 @@
 #define FRAGMENT_SHADER_NEEDS_MATERIAL 0
 #endif // SPT_MATERIAL_ENABLED && CUSTOM_OPACITY
 
-#define TS_GROUP_SIZE 32
-
 
 #if GEOMETRY_PASS_IDX == SPT_GEOMETRY_VISIBLE_GEOMETRY_PASS || GEOMETRY_PASS_IDX == SPT_GEOMETRY_DISOCCLUDED_GEOMETRY_PASS
 	#define MESHLETS_SHARE_ENTITY 1
@@ -107,7 +105,6 @@ struct TSInput
 	uint3 globalID : SV_DispatchThreadID;
     uint3 groupID : SV_GroupID;
     uint3 localID : SV_GroupThreadID;
-	uint drawCommandIndex : SV_DrawIndex;
 };
 
 
@@ -120,15 +117,11 @@ void GeometryPipeline_TS(in TSInput input)
 #endif // !MESHLETS_SHARE_ENTITY
 
 #if GEOMETRY_PASS_IDX == SPT_GEOMETRY_VISIBLE_GEOMETRY_PASS || GEOMETRY_PASS_IDX == SPT_GEOMETRY_DISOCCLUDED_GEOMETRY_PASS
-#if GEOMETRY_PASS_IDX == SPT_GEOMETRY_VISIBLE_GEOMETRY_PASS
-	const GeometryDrawMeshTaskCommand drawCommand = PASS->drawCommands[input.drawCommandIndex];
-#else
-	const GeometryDrawMeshTaskCommand drawCommand = PASS->drawCommands[input.drawCommandIndex];
-#endif // GEOMETRY_PASS_IDX == SPT_GEOMETRY_VISIBLE_GEOMETRY_PASS
+	const GeometryTaskGroup taskGroup = PASS->taskGroups[input.groupID.x];
 
-	const uint batchElementIdx = drawCommand.batchElemIdx;
-	const uint localMeshletIdx = input.globalID.x;
-	const uint groupFirstLocalMesletIdx = input.groupID.x * TS_GROUP_SIZE;
+	const uint batchElementIdx = taskGroup.batchElemIdx;
+	const uint groupFirstLocalMesletIdx = taskGroup.firstLocalMeshletIdx;
+	const uint localMeshletIdx = groupFirstLocalMesletIdx + input.localID.x;
 #else
 	const uint occludedMeshletsNum = min(PASS->occludedMeshletsNums[BATCH->batchIdx], PASS->occludedMeshletsCapacity);
 

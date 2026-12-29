@@ -45,18 +45,29 @@ void AppendOccludedBatchElement(in OccludedBatchElement occludedBatchElem)
 #endif // GEOMETRY_PASS_IDX == SPT_GEOMETRY_VISIBLE_GEOMETRY_PASS
 
 
-void AppendDrawCommand(in GeometryDrawMeshTaskCommand drawCommand)
+void AppendTaskGroups(in uint batchElemIdx, in uint taskGroupsNum)
 {
-	const uint2 submeshVisibleBallot = WaveActiveBallot(true).xy;
-	const uint visibleSubmeshesNum = countbits(submeshVisibleBallot.x) + countbits(submeshVisibleBallot.y);
-	uint outputCommandIdx = 0;
+	const uint waveTaskGroupsNum = WaveActiveSum(taskGroupsNum);
+	uint firstTaskGroupIdx = 0u;
 	if (WaveIsFirstLane())
 	{
-		outputCommandIdx = PASS->drawCommandsCount.AtomicAdd(0u, visibleSubmeshesNum);
-	}
-	outputCommandIdx = WaveReadLaneFirst(outputCommandIdx) + GetCompactedIndex(submeshVisibleBallot, WaveGetLaneIndex());
+		firstTaskGroupIdx = PASS->taskGroupsNums.AtomicAdd(BATCH->batchIdx, waveTaskGroupsNum);
 
-	PASS->drawCommands[outputCommandIdx] = drawCommand;
+		const uint drawnTaskGroupsNum = min(firstTaskGroupIdx + waveTaskGroupsNum, PASS->taskGroupsCapacity);
+		PASS->drawTaskGroupsCommand.Cast<uint>().AtomicMax(0u, drawnTaskGroupsNum);
+	}
+	firstTaskGroupIdx = WaveReadLaneFirst(firstTaskGroupIdx) + WavePrefixSum(taskGroupsNum);
+
+	const uint endTaskGroupIdx = min(firstTaskGroupIdx + taskGroupsNum, PASS->taskGroupsCapacity);
+
+	for (uint taskGroupIdx = firstTaskGroupIdx; taskGroupIdx < endTaskGroupIdx; ++taskGroupIdx)
+	{
+		GeometryTaskGroup taskGroup;
+		taskGroup.batchElemIdx         = batchElemIdx;
+		taskGroup.firstLocalMeshletIdx = (taskGroupIdx - firstTaskGroupIdx) * TS_GROUP_SIZE;
+
+		PASS->taskGroups[taskGroupIdx] = taskGroup;
+	}
 }
 
 
@@ -128,15 +139,9 @@ void CullSubmeshesCS(CS_INPUT input)
 
 		if(isSubmeshVisible)
 		{
-			const uint taskGroupsNum = (submesh.meshlets.GetSize() + 31u) / 32u;
+			const uint taskGroupsNum = (submesh.meshlets.GetSize() + TS_GROUP_SIZE - 1u) / TS_GROUP_SIZE;
 
-			GeometryDrawMeshTaskCommand drawCommand;
-			drawCommand.dispatchGroupsX = taskGroupsNum;
-			drawCommand.dispatchGroupsY = 1u;
-			drawCommand.dispatchGroupsZ = 1u;
-			drawCommand.batchElemIdx    = batchElementIdx;
-
-			AppendDrawCommand(drawCommand);
+			AppendTaskGroups(batchElementIdx, taskGroupsNum);
 		}
 	}
 }
